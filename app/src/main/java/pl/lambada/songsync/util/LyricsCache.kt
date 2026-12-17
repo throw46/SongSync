@@ -27,6 +27,8 @@ object LyricsCache {
     private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
     private const val SAVE_DEBOUNCE_MS = 1_500L
 
+    data class Stats(val searches: Int, val lyrics: Int)
+
     private val lock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
@@ -94,6 +96,20 @@ object LyricsCache {
             searchEntries.clear()
             lyricsEntries.clear()
         }
+        scheduleSave()
+    }
+
+    fun stats(): Stats = synchronized(lock) {
+        Stats(searchEntries.size, lyricsEntries.size)
+    }
+
+    fun clearSearchCache() {
+        synchronized(lock) { searchEntries.clear() }
+        scheduleSave()
+    }
+
+    fun clearLyricsCache() {
+        synchronized(lock) { lyricsEntries.clear() }
         scheduleSave()
     }
 

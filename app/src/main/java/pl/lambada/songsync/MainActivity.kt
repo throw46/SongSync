@@ -4,8 +4,6 @@ import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -15,10 +13,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.ViewCompat
@@ -26,7 +20,6 @@ import androidx.navigation.compose.rememberNavController
 import pl.lambada.songsync.data.UserSettingsController
 import pl.lambada.songsync.data.remote.lyrics_providers.LyricsProviderService
 import pl.lambada.songsync.ui.Navigator
-import pl.lambada.songsync.ui.components.dialogs.NoInternetDialog
 import pl.lambada.songsync.ui.theme.SongSyncTheme
 import pl.lambada.songsync.util.LyricsCache
 import pl.lambada.songsync.util.dataStore
@@ -56,24 +49,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val navController = rememberNavController()
-            var networkError by rememberSaveable { mutableStateOf<Boolean?>(null) }
             val context = LocalContext.current
 
             LaunchedEffect(Unit) {
                 context.cacheDir.deleteRecursively()
-                // A real connectivity check, not the Spotify token endpoint: a Spotify outage, a failed
-                // TOTP/secret refresh or a blocked request used to show "no internet" on a working network.
-                if (networkError == null && !context.hasInternetConnection()) {
-                    networkError = true
-                }
             }
 
             SongSyncTheme(pureBlack = userSettingsController.pureBlack) {
-                if (networkError == true) NoInternetDialog(
-                    onConfirm = ::finishAndRemoveTask,
-                    onIgnore = { networkError = false }
-                )
-
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Navigator(
                         navController = navController,
@@ -90,19 +72,6 @@ class MainActivity : ComponentActivity() {
             getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.cancel(2) // "Done" notification
         super.onResume()
-    }
-}
-
-private fun Context.hasInternetConnection(): Boolean {
-    val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        ?: return true
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        val network = connectivityManager.activeNetwork ?: return false
-        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
-        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    } else {
-        @Suppress("DEPRECATION")
-        connectivityManager.activeNetworkInfo?.isConnected == true
     }
 }
 

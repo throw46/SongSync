@@ -190,11 +190,12 @@ fun BackupsScreen(
                         SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(first.createdAt))
                     }
                     val isSingle = batchId.startsWith(LyricsBackupManager.SINGLE_BATCH_PREFIX)
-                    val title = if (isSingle) {
-                        first.songTitle?.takeIf { it.isNotBlank() }
+                    val isRestoreSafety = batchId.startsWith(LyricsBackupManager.RESTORE_SAFETY_PREFIX)
+                    val title = when {
+                        isSingle -> first.songTitle?.takeIf { it.isNotBlank() }
                             ?: first.songPath.substringAfterLast('/')
-                    } else {
-                        stringResource(R.string.backup_batch_title, dateText)
+                        isRestoreSafety -> stringResource(R.string.restore_safety_batch_title, dateText)
+                        else -> stringResource(R.string.backup_batch_title, dateText)
                     }
                     val subtitle = if (isSingle) {
                         stringResource(R.string.backup_single_title, dateText) + " • " +

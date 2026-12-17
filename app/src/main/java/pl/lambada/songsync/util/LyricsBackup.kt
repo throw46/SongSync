@@ -174,6 +174,11 @@ object LyricsBackupManager {
     private const val TAG = "LyricsBackupManager"
     const val SINGLE_BATCH_PREFIX = "single-"
 
+    /** Batch id prefix for automatic snapshots taken before a restore overwrites something. */
+    const val RESTORE_SAFETY_PREFIX = "restore-"
+
+    private val EMPTY_HASH = LyricsBackupStore.sha256("")
+
     /**
      * Captures the current destination lyrics of [songPath] and prepares a backup for the upcoming
      * write of [writtenContent]. Call [LyricsBackupStore.commit] after the write succeeds, or
@@ -249,34 +254,83 @@ object LyricsBackupManager {
         }
     }
 
-    private fun currentContentHash(context: Context, entry: LyricsBackupEntry): String? {
+    private fun currentContent(context: Context, entry: LyricsBackupEntry): String? {
         return when (entry.mode) {
             LyricsBackupMode.LRC -> {
                 val file = entry.songPath.toLrcFile() ?: return null
-                if (file.exists()) LyricsBackupStore.sha256(file.readText()) else null
+                if (file.exists()) file.readText() else null
             }
-            LyricsBackupMode.EMBEDDED -> {
-                readEmbeddedLyrics(context, entry.songPath)?.let(LyricsBackupStore::sha256)
-            }
+            LyricsBackupMode.EMBEDDED -> readEmbeddedLyrics(context, entry.songPath)
         }
     }
 
     /**
+     * Saves what is on disk right now so a restore can itself be undone. This is deliberately
+     * independent of the "backup before overwrite" setting: restore must never be a one-way door.
+     */
+    private suspend fun saveSafetyCopy(
+        context: Context,
+        entry: LyricsBackupEntry,
+        current: String?,
+        batchId: String,
+    ): Boolean {
+        val action = if (current == null) {
+            LyricsBackupAction.CREATED
+        } else {
+            LyricsBackupAction.REPLACED
+        }
+        val copy = LyricsBackupEntry(
+            id = UUID.randomUUID().toString(),
+            batchId = batchId,
+            createdAt = System.currentTimeMillis(),
+            songPath = entry.songPath,
+            songTitle = entry.songTitle,
+            artist = entry.artist,
+            mode = entry.mode,
+            action = action,
+            previousContent = if (action == LyricsBackupAction.REPLACED) current else null,
+            writtenHash = LyricsBackupStore.sha256(current ?: ""),
+        )
+        if (!LyricsBackupStore.prepare(context, copy)) return false
+        val committed = LyricsBackupStore.commit(context, copy.id)
+        if (!committed) LyricsBackupStore.discard(context, copy.id)
+        return committed
+    }
+
+    /**
      * Restores one song (or removes lyrics a batch created). If the song changed since the batch,
-     * returns [RestoreOutcome.CHANGED] without touching it unless [force] is true.
+     * returns [RestoreOutcome.CHANGED] without touching it unless [force] is true. Before any
+     * lyrics are changed, the current content is saved as a restore-safety backup.
      */
     suspend fun restoreEntry(
         context: Context,
         entry: LyricsBackupEntry,
         force: Boolean = false,
+        safetyBatchId: String? = null,
     ): RestoreOutcome = withContext(Dispatchers.IO) {
         try {
-            val currentHash = runCatching { currentContentHash(context, entry) }.getOrNull()
-            val unchanged = currentHash == entry.writtenHash
-
             if (!File(entry.songPath).exists()) {
                 return@withContext RestoreOutcome.MISSING
             }
+
+            val currentResult = runCatching { currentContent(context, entry) }
+            if (currentResult.isFailure) {
+                Log.e(TAG, "Could not read current lyrics for ${entry.songPath}: ${currentResult.exceptionOrNull()?.message}")
+                return@withContext RestoreOutcome.ERROR
+            }
+            val current = currentResult.getOrNull()
+            val currentHash = current?.let(LyricsBackupStore::sha256)
+            // A CREATED safety copy with an empty hash represents "there were no lyrics here".
+            // Treat that as unchanged so undoing a restore does not need a second confirmation.
+            val unchanged = if (
+                entry.action == LyricsBackupAction.CREATED && entry.writtenHash == EMPTY_HASH
+            ) {
+                true
+            } else {
+                currentHash == entry.writtenHash
+            }
+            val safetyBatch = safetyBatchId
+                ?: "$RESTORE_SAFETY_PREFIX${UUID.randomUUID()}"
 
             if (entry.action == LyricsBackupAction.CREATED) {
                 // Batch created lyrics that did not exist before; reverting removes them.
@@ -285,6 +339,10 @@ object LyricsBackupManager {
                     return@withContext RestoreOutcome.RESTORED
                 }
                 if (!unchanged && !force) return@withContext RestoreOutcome.CHANGED
+                if (!saveSafetyCopy(context, entry, current, safetyBatch)) {
+                    Log.e(TAG, "Could not save safety backup before restoring ${entry.songPath}")
+                    return@withContext RestoreOutcome.ERROR
+                }
                 val removed = when (entry.mode) {
                     LyricsBackupMode.LRC -> {
                         val file = entry.songPath.toLrcFile()
@@ -300,6 +358,18 @@ object LyricsBackupManager {
             // Replaced: put the previous text back.
             if (!unchanged && !force) return@withContext RestoreOutcome.CHANGED
             val previous = entry.previousContent ?: ""
+
+            // Already equal to the old text: nothing to write, and no safety copy is needed.
+            if (currentHash == LyricsBackupStore.sha256(previous)) {
+                LyricsBackupStore.delete(context, listOf(entry.id))
+                return@withContext RestoreOutcome.RESTORED
+            }
+
+            if (!saveSafetyCopy(context, entry, current, safetyBatch)) {
+                Log.e(TAG, "Could not save safety backup before restoring ${entry.songPath}")
+                return@withContext RestoreOutcome.ERROR
+            }
+
             val restored = when (entry.mode) {
                 LyricsBackupMode.LRC -> {
                     val target = entry.songPath.toLrcFile()
@@ -342,8 +412,9 @@ object LyricsBackupManager {
         var missing = 0
         var failed = 0
         val changedEntries = mutableListOf<LyricsBackupEntry>()
+        val safetyBatchId = "$RESTORE_SAFETY_PREFIX${UUID.randomUUID()}"
         entries.forEach { entry ->
-            when (restoreEntry(context, entry, force)) {
+            when (restoreEntry(context, entry, force, safetyBatchId)) {
                 RestoreOutcome.RESTORED -> restored++
                 RestoreOutcome.CHANGED -> {
                     changed++

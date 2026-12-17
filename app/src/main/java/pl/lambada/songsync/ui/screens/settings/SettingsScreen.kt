@@ -37,6 +37,8 @@ import pl.lambada.songsync.ui.screens.settings.components.CreditsSection
 import pl.lambada.songsync.ui.screens.settings.components.ExternalLinkSection
 import pl.lambada.songsync.ui.screens.settings.components.BackupsEntry
 import pl.lambada.songsync.ui.screens.settings.components.BackupLyricsSwitch
+import pl.lambada.songsync.ui.screens.settings.components.CacheEntry
+import pl.lambada.songsync.ui.screens.settings.components.CacheManagementDialog
 import pl.lambada.songsync.ui.screens.settings.components.MatchDurationSwitch
 import pl.lambada.songsync.ui.screens.settings.components.MarqueeSwitch
 import pl.lambada.songsync.ui.screens.settings.components.MultiPersonSwitch
@@ -95,6 +97,7 @@ fun SettingsScreen(
     var allFilesAccessClicked by remember { mutableStateOf(false) }
     var notificationClicked by remember { mutableStateOf(false) }
     var notificationListenerClicked by remember { mutableStateOf(false) }
+    var cacheDialogOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -176,6 +179,11 @@ fun SettingsScreen(
             item { SettingsHeadLabel(label = stringResource(R.string.lyrics_backups)) }
             item {
                 BackupsEntry(onClick = { navController.navigate(ScreenBackups) })
+            }
+
+            item { SettingsHeadLabel(label = stringResource(R.string.lyrics_cache)) }
+            item {
+                CacheEntry(onClick = { cacheDialogOpen = true })
             }
 
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -282,6 +290,10 @@ fun SettingsScreen(
             item { SettingsHeadLabel(label = stringResource(id = R.string.thanks_to)) }
             item { CreditsSection(uriHandler = uriHandler) }
         }
+    }
+
+    if (cacheDialogOpen) {
+        CacheManagementDialog(onDismiss = { cacheDialogOpen = false })
     }
 
     val updateState = viewModel.updateState

@@ -185,6 +185,15 @@
     <string name="match_by_duration_summary">Prefers search results whose track length matches the song. Lyrics that end early still match.</string>
     <string name="lyrics_backups">Lyrics backups</string>
     <string name="lyrics_backups_summary">Manage, restore, or delete backups of previous lyrics</string>
+    <string name="restore_safety_batch_title">Before restore · %1$s</string>
+    <string name="lyrics_cache">Lyrics cache</string>
+    <string name="lyrics_cache_summary">Cached provider searches and fetched lyrics</string>
+    <string name="cache_search_count">Cached searches: %1$d</string>
+    <string name="cache_lyrics_count">Cached lyric sets: %1$d</string>
+    <string name="lyrics_cache_clear_note">Clearing only removes local cache entries; it does not modify any song or .lrc file.</string>
+    <string name="clear_search_cache">Clear searches</string>
+    <string name="clear_lyrics_cache">Clear lyrics</string>
+    <string name="clear_all_cache">Clear all</string>
     <string name="backups_summary">%1$d backups (%2$s)</string>
     <string name="backup_batch_title">Batch %1$s</string>
     <string name="backup_single_title">Single save %1$s</string>

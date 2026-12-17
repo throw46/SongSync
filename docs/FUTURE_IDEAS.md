@@ -3,7 +3,7 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
-## Implemented (as of versionCode 437)
+## Implemented (as of versionCode 438)
 
 - **Extra lyric providers + fallback**: All providers mode (parallel search + lyrics results,
   streamed per provider, tap to pick, remembered per song), automatic fallback to other providers
@@ -35,6 +35,15 @@ implemented and what is deliberately deferred, so it survives session/context re
   compared, never the last lyric timestamp.
 - **Offset mode default on**: `directlyModifyTimestamps` now defaults to true for new installs
   (existing toggled preference is preserved).
+- **Non-destructive restores**: before a restore changes lyrics, the current content is saved as
+  an automatic "Before restore · date" batch, even when backups are otherwise disabled. The
+  original backup is then consumed, and the safety batch can itself be restored. Read failures
+  abort that song instead of risking an overwrite.
+- **Cache management**: Settings → Lyrics cache shows cached search/lyrics counts with
+  Clear searches / Clear lyrics / Clear all. This only removes cache entries; song and `.lrc`
+  files are untouched.
+- **Offline-first startup**: the blocking startup internet dialog is gone. Home and the local
+  library open immediately; network failures are reported only when a network action is used.
 
 ## Deferred / next ideas
 
@@ -59,9 +68,6 @@ What proper background support needs:
 
 ### 2. Other backlog ideas
 
-- **Offline-first startup**: open Home even when offline and load library + cached lyrics;
-  show a non-blocking banner/snackbar only when a network action fails, instead of blocking the
-  app with an internet dialog.
 - **Consistent "has lyrics" filter**: make `hideLyrics` use the same check as batch skip
   (embedded `LYRICS` when embedding, else a non-empty sibling `.lrc`); consider adding a
   "Has lyrics" filter too.
@@ -70,14 +76,12 @@ What proper background support needs:
 - **Provider health page**: last success, average latency, failure count per provider, enable/
   reorder toggles, and a "Test" query. Add short per-provider cooldowns/backoff on HTTP 429 or
   timeouts, and distinguish "rate limited" from "no lyrics" in batch reports.
-- **Cache management UI**: show cache size/counts with Clear lyrics cache / Clear search cache
-  buttons; optional short-lived negative cache for "no lyrics" entries.
 - **Settings export/import**: JSON export/import of provider, folder blacklist, toggles and
   optionally cached lyrics for reinstall/device migration.
 - **Limited-permission mode**: `READ_MEDIA_AUDIO` library browsing when all-files access is
   denied, plus SAF folder picker for saving `.lrc` files.
-- **Backup extras**: optional `.lrc.bak` visible next to songs, setting for how many versions per
-  song to retain, and automatic safety backup before restoring a backup.
+- **Backup extras**: optional `.lrc.bak` visible next to songs and a setting for how many versions
+  per song to retain.
 - **Smaller polish**: lyrics-present icon on song rows, persist per-song provider/offset choices,
   "Retry failed only" action and optional text report after batch, move remaining hardcoded UI
   strings to resources, GitHub Actions APK builds/unit tests, dedicated release keystore.
@@ -87,8 +91,8 @@ What proper background support needs:
 - Per-song saved offset (`offset` in `.lrc`) instead of/in addition to direct timestamp rewriting.
 - Batch: optionally refresh existing lyrics without toggling, per-song retry counts, or a
   post-batch report listing failed songs.
-- Cache: setting to clear `lyrics_cache.json`; maybe negative caching for repeated "no lyrics"
-  songs (currently only positive results are cached).
+- Cache: optional short-lived negative caching for repeated "no lyrics" songs (currently only
+  positive results are cached), with Refresh bypassing it.
 - Provider notes: translated lyrics via Musixmatch need a signed-in token; many providers rotate
   tokens/need per-request checks and may break upstream (cache reduces repeated calls).
 - Android 13+ media permissions: manifest still relies on `MANAGE_EXTERNAL_STORAGE` for broad
