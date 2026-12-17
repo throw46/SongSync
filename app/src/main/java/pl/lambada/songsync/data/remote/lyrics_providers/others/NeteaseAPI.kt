@@ -11,6 +11,8 @@ import pl.lambada.songsync.domain.model.lyrics_providers.others.NeteaseLyricsRes
 import pl.lambada.songsync.domain.model.lyrics_providers.others.NeteaseResponse
 import pl.lambada.songsync.util.EmptyQueryException
 import pl.lambada.songsync.util.InternalErrorException
+import pl.lambada.songsync.util.TrackCandidate
+import pl.lambada.songsync.util.TrackMatcher
 import pl.lambada.songsync.util.networking.Ktor.client
 import pl.lambada.songsync.util.networking.Ktor.json
 
@@ -48,15 +50,16 @@ class NeteaseAPI {
         if (search.isBlank())
             throw EmptyQueryException()
 
+        val offsetValue = offset ?: 0
         val response = client.get(
             baseURL + "search/pc"
         ) {
             reqHeaders.forEach {
                 header(it.key, it.value)
             }
-            parameter("limit", 1)
+            parameter("limit", (offsetValue + 10).coerceAtMost(50))
             parameter("type", 1)
-            parameter("offset", offset)
+            parameter("offset", 0)
             parameter("s", search)
         }
         val responseBody = response.bodyAsText(Charsets.UTF_8)
@@ -73,15 +76,22 @@ class NeteaseAPI {
         } catch (e: kotlinx.serialization.MissingFieldException) {
             return null
         }
-        val song = neteaseResponse.result.songs.firstOrNull() ?: return null
-
-        val artists = song.artists.joinToString(", ") { it.name }
-
-        return SongInfo(
-            songName = song.name,
-            artistName = artists,
-            neteaseID = song.id
-        )
+        val candidates = neteaseResponse.result.songs.map { song ->
+            val artists = song.artists.joinToString(", ") { it.name }
+            val durationMs = (song.duration ?: song.dt)?.takeIf { it > 0 }
+            TrackCandidate(
+                value = SongInfo(
+                    songName = song.name,
+                    artistName = artists,
+                    neteaseID = song.id,
+                    durationMs = durationMs
+                ),
+                title = song.name,
+                artist = artists,
+                durationMs = durationMs
+            )
+        }
+        return TrackMatcher.rank(query, candidates).getOrNull(offsetValue)
     }
 
     /**

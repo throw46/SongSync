@@ -1,5 +1,6 @@
 package pl.lambada.songsync.domain.model.lyrics_providers.others
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -19,6 +20,9 @@ data class NeteaseSong(
     val name: String,
     val id: Long,
     val artists: List<NeteaseArtist>,
+    val duration: Long? = null,
+    /** Older search endpoints return `dt` instead of `duration` (both milliseconds). */
+    @SerialName("dt") val dt: Long? = null,
 )
 
 @Serializable

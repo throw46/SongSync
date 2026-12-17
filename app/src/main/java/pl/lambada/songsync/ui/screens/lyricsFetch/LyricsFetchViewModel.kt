@@ -11,12 +11,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pl.lambada.songsync.R
 import pl.lambada.songsync.data.UserSettingsController
 import pl.lambada.songsync.data.remote.lyrics_providers.LyricsProviderService
 import pl.lambada.songsync.domain.model.ProviderLyricsResult
 import pl.lambada.songsync.domain.model.SongInfo
 import pl.lambada.songsync.ui.LocalSong
+import pl.lambada.songsync.util.LyricsBackupManager
+import pl.lambada.songsync.util.LyricsBackupMode
+import pl.lambada.songsync.util.LyricsBackupStore
 import pl.lambada.songsync.util.Providers
 import pl.lambada.songsync.util.embedLyricsInFile
 import pl.lambada.songsync.util.ext.getVersion
@@ -72,7 +76,11 @@ class LyricsFetchViewModel(
                 queryOffset = if (tryingAgain) queryOffset + 1 else 0
 
                 val resolved = lyricsProviderService.resolveLyrics(
-                    query = SongInfo(querySongName, queryArtistName),
+                    query = SongInfo(
+                        querySongName,
+                        queryArtistName,
+                        durationMs = source?.durationMs?.takeIf { userSettingsController.matchByDuration }
+                    ),
                     preferred = userSettingsController.selectedProvider,
                     offset = queryOffset,
                     includeTranslation = userSettingsController.includeTranslation,
@@ -106,7 +114,11 @@ class LyricsFetchViewModel(
         val providers = Providers.entries.filter { it != Providers.ALL }
         queryState = QueryStatus.AllResults(providers.map { ProviderLyricsResult(it, pending = true) })
 
-        val query = SongInfo(querySongName, queryArtistName)
+        val query = SongInfo(
+            querySongName,
+            queryArtistName,
+            durationMs = source?.durationMs?.takeIf { userSettingsController.matchByDuration }
+        )
         allSearchJob = viewModelScope.launch {
             try {
                 lyricsProviderService.searchAllProviders(
@@ -160,20 +172,49 @@ class LyricsFetchViewModel(
     ) {
         val lrcContent = generateLrcContent(song, lyrics, generatedUsingString, lrcOffset, userSettingsController.directlyModifyTimestamps)
         val file = newLyricsFilePath(filePath, song)
+        val legacy = isLegacyFileAccessRequired(filePath)
 
-        if (!isLegacyFileAccessRequired(filePath)) {
-            file.writeText(lrcContent)
-        } else {
-            saveToExternalPath(
-                context = context,
-                sourceFilePath = filePath,
-                lrc = lrcContent,
-                fileName = file.name,
-                newLyricsFilePath = userSettingsController.sdCardPath
-            )
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                var backupId: String? = null
+                try {
+                    if (userSettingsController.backupLyricsBeforeOverwrite && filePath != null && !legacy) {
+                        backupId = LyricsBackupManager.prepareForSave(
+                            context = context,
+                            batchId = LyricsBackupManager.SINGLE_BATCH_PREFIX + System.currentTimeMillis(),
+                            songPath = filePath,
+                            songTitle = song.songName,
+                            artist = song.artistName,
+                            mode = LyricsBackupMode.LRC,
+                            writtenContent = lrcContent,
+                        )
+                    }
+                    if (!legacy) {
+                        file.writeText(lrcContent)
+                    } else {
+                        saveToExternalPath(
+                            context = context,
+                            sourceFilePath = filePath,
+                            lrc = lrcContent,
+                            fileName = file.name,
+                            newLyricsFilePath = userSettingsController.sdCardPath
+                        )
+                    }
+                    backupId?.let { LyricsBackupStore.commit(context, it) }
+                    Result.success(Unit)
+                } catch (e: CancellationException) {
+                    backupId?.let { LyricsBackupStore.discard(context, it) }
+                    throw e
+                } catch (e: Exception) {
+                    backupId?.let { LyricsBackupStore.discard(context, it) }
+                    Result.failure(e)
+                }
+            }
+
+            outcome
+                .onSuccess { showToast(context, R.string.file_saved_to, file.absolutePath) }
+                .onFailure { showToast(context, it.message ?: context.getString(R.string.error)) }
         }
-
-        showToast(context, R.string.file_saved_to, file.absolutePath)
     }
 
     fun embedLyrics(
@@ -184,16 +225,42 @@ class LyricsFetchViewModel(
     ) {
         val lrcContent = generateLrcContent(song, lyrics, context.getString(R.string.generated_using), lrcOffset, userSettingsController.directlyModifyTimestamps)
 
-        runCatching {
-            embedLyricsInFile(
-                context = context,
-                filePath = if (filePath != null && filePath.isNotEmpty()) filePath else throw NullPointerException("File path is null"),
-                lrcContent
-            )
-        }.onFailure { exception ->
-            showToast(context, resolveEmbedErrorMessage(context, exception))
-        }.onSuccess {
-            showToast(context, R.string.embedded_lyrics_in_file)
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                var backupId: String? = null
+                try {
+                    val targetPath = if (filePath != null && filePath.isNotEmpty()) {
+                        filePath
+                    } else {
+                        throw NullPointerException("File path is null")
+                    }
+                    if (userSettingsController.backupLyricsBeforeOverwrite) {
+                        backupId = LyricsBackupManager.prepareForSave(
+                            context = context,
+                            batchId = LyricsBackupManager.SINGLE_BATCH_PREFIX + System.currentTimeMillis(),
+                            songPath = targetPath,
+                            songTitle = song.songName,
+                            artist = song.artistName,
+                            mode = LyricsBackupMode.EMBEDDED,
+                            writtenContent = lrcContent,
+                        )
+                    }
+                    val embedded = embedLyricsInFile(context = context, filePath = targetPath, lyrics = lrcContent)
+                    if (!embedded) throw IllegalStateException(context.getString(R.string.error))
+                    backupId?.let { LyricsBackupStore.commit(context, it) }
+                    Result.success(Unit)
+                } catch (e: CancellationException) {
+                    backupId?.let { LyricsBackupStore.discard(context, it) }
+                    throw e
+                } catch (e: Exception) {
+                    backupId?.let { LyricsBackupStore.discard(context, it) }
+                    Result.failure(e)
+                }
+            }
+
+            outcome
+                .onFailure { showToast(context, resolveEmbedErrorMessage(context, it)) }
+                .onSuccess { showToast(context, R.string.embedded_lyrics_in_file) }
         }
     }
 

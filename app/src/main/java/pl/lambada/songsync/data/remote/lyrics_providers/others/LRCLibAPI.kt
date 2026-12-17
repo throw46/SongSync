@@ -7,6 +7,8 @@ import kotlinx.coroutines.withContext
 import pl.lambada.songsync.domain.model.SongInfo
 import pl.lambada.songsync.domain.model.lyrics_providers.others.LRCLibResponse
 import pl.lambada.songsync.util.EmptyQueryException
+import pl.lambada.songsync.util.TrackCandidate
+import pl.lambada.songsync.util.TrackMatcher
 import pl.lambada.songsync.util.networking.Ktor.client
 import pl.lambada.songsync.util.networking.Ktor.json
 import java.net.URLEncoder
@@ -39,19 +41,22 @@ class LRCLibAPI {
         if (responseBody == "[]" || response.status.value !in 200..299)
             return null
 
-        val json = json.decodeFromString<List<LRCLibResponse>>(responseBody)
-
-        val song = try {
-            json[offset]
-        } catch (e: IndexOutOfBoundsException) {
-            return null
+        val songs = json.decodeFromString<List<LRCLibResponse>>(responseBody)
+        val candidates = songs.map { song ->
+            val durationMs = (song.duration * 1000).toLong().takeIf { it > 0 }
+            TrackCandidate(
+                value = SongInfo(
+                    songName = song.trackName,
+                    artistName = song.artistName,
+                    lrcLibID = song.id,
+                    durationMs = durationMs
+                ),
+                title = song.trackName,
+                artist = song.artistName,
+                durationMs = durationMs
+            )
         }
-
-        return SongInfo(
-            songName = song.trackName,
-            artistName = song.artistName,
-            lrcLibID = song.id
-        )
+        return TrackMatcher.rank(query, candidates).getOrNull(offset)
     }
 
     /**

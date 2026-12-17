@@ -8,6 +8,8 @@ import pl.lambada.songsync.data.remote.PaxMusicHelper
 import pl.lambada.songsync.domain.model.SongInfo
 import pl.lambada.songsync.domain.model.lyrics_providers.others.ITunesSearchResponse
 import pl.lambada.songsync.util.EmptyQueryException
+import pl.lambada.songsync.util.TrackCandidate
+import pl.lambada.songsync.util.TrackMatcher
 import pl.lambada.songsync.util.networking.Ktor.client
 import pl.lambada.songsync.util.networking.Ktor.json
 
@@ -32,7 +34,7 @@ class AppleAPI {
         val response = client.get(searchURL) {
             parameter("term", search)
             parameter("entity", "song")
-            parameter("limit", (offset + 1).coerceAtMost(200))
+            parameter("limit", (offset + 10).coerceAtMost(50))
             parameter("country", "US")
         }
         if (response.status.value !in 200..299) return null
@@ -41,20 +43,27 @@ class AppleAPI {
         val result = runCatching {
             json.decodeFromString<ITunesSearchResponse>(responseBody)
         }.getOrNull() ?: return null
-        val song = result.results.getOrNull(offset) ?: return null
 
-        val name = song.trackName?.takeIf { it.isNotBlank() } ?: return null
-        val artist = song.artistName?.takeIf { it.isNotBlank() } ?: return null
-        val appleId = song.trackId ?: return null
+        val candidates = result.results.mapNotNull { song ->
+            val name = song.trackName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val artist = song.artistName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val appleId = song.trackId ?: return@mapNotNull null
 
-        return SongInfo(
-            songName = name,
-            artistName = artist,
-            songLink = song.trackViewUrl,
-            albumCoverLink = song.artworkUrl100?.replace("100x100", "300x300"),
-            appleID = appleId,
-            durationMs = song.trackTimeMillis
-        )
+            TrackCandidate(
+                value = SongInfo(
+                    songName = name,
+                    artistName = artist,
+                    songLink = song.trackViewUrl,
+                    albumCoverLink = song.artworkUrl100?.replace("100x100", "300x300"),
+                    appleID = appleId,
+                    durationMs = song.trackTimeMillis
+                ),
+                title = name,
+                artist = artist,
+                durationMs = song.trackTimeMillis
+            )
+        }
+        return TrackMatcher.rank(query, candidates).getOrNull(offset)
     }
 
     /**

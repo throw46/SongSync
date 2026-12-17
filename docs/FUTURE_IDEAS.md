@@ -3,7 +3,7 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
-## Implemented (as of versionCode 436)
+## Implemented (as of versionCode 437)
 
 - **Extra lyric providers + fallback**: All providers mode (parallel search + lyrics results,
   streamed per provider, tap to pick, remembered per song), automatic fallback to other providers
@@ -20,6 +20,21 @@ implemented and what is deliberately deferred, so it survives session/context re
   missing, and library loading catches `SecurityException` instead of hanging.
 - **Release builds**: R8 minified, debug-signed, versionCode incremented per build. APKs copied to
   the Desktop.
+- **Lyrics backups before overwrite**: setting `backupLyricsBeforeOverwrite` (default on).
+  Previous lyrics are kept app-privately in `filesDir/lyrics_backups` (not `cacheDir`), one JSON
+  file per modified song with action (replaced/created), mode (.lrc/embedded), previous content
+  and SHA-256 of what was written. Batches get an "Undo batch" button in the completion dialog;
+  Settings → Lyrics backups lists every single save and batch with Restore / Restore all /
+  Delete / Delete all. Restore warns when lyrics changed after the batch and offers
+  "Restore anyway" or "Skip changed". Also creates a backup for single saves from the lyrics
+  fetch screen and removes lyrics for songs the batch newly created.
+- **Duration-aware matching**: setting `matchByDuration` (default on). Local song duration is
+  read from MediaStore and passed through `SongInfo`; Apple, QQ Music, Kugou, NetEase, Spotify and
+  LRCLib search hits are ranked by title/artist and closeness to the provider's track duration.
+  Lyrics ending early (short lyric coverage) are not rejected because only track metadata is
+  compared, never the last lyric timestamp.
+- **Offset mode default on**: `directlyModifyTimestamps` now defaults to true for new installs
+  (existing toggled preference is preserved).
 
 ## Deferred / next ideas
 
@@ -44,6 +59,28 @@ What proper background support needs:
 
 ### 2. Other backlog ideas
 
+- **Offline-first startup**: open Home even when offline and load library + cached lyrics;
+  show a non-blocking banner/snackbar only when a network action fails, instead of blocking the
+  app with an internet dialog.
+- **Consistent "has lyrics" filter**: make `hideLyrics` use the same check as batch skip
+  (embedded `LYRICS` when embedding, else a non-empty sibling `.lrc`); consider adding a
+  "Has lyrics" filter too.
+- **Lyrics preview/player**: preview downloaded synced lyrics with a playback position slider
+  and +/- offset buttons before saving/overwriting.
+- **Provider health page**: last success, average latency, failure count per provider, enable/
+  reorder toggles, and a "Test" query. Add short per-provider cooldowns/backoff on HTTP 429 or
+  timeouts, and distinguish "rate limited" from "no lyrics" in batch reports.
+- **Cache management UI**: show cache size/counts with Clear lyrics cache / Clear search cache
+  buttons; optional short-lived negative cache for "no lyrics" entries.
+- **Settings export/import**: JSON export/import of provider, folder blacklist, toggles and
+  optionally cached lyrics for reinstall/device migration.
+- **Limited-permission mode**: `READ_MEDIA_AUDIO` library browsing when all-files access is
+  denied, plus SAF folder picker for saving `.lrc` files.
+- **Backup extras**: optional `.lrc.bak` visible next to songs, setting for how many versions per
+  song to retain, and automatic safety backup before restoring a backup.
+- **Smaller polish**: lyrics-present icon on song rows, persist per-song provider/offset choices,
+  "Retry failed only" action and optional text report after batch, move remaining hardcoded UI
+  strings to resources, GitHub Actions APK builds/unit tests, dedicated release keystore.
 - Release builds currently debug-signed (`RELEASE_STORE_FILE` etc. are optional in
   `build.gradle.kts`; debug keystore used). A dedicated persistent release keystore would avoid
   needing to uninstall/reinstall between builds.

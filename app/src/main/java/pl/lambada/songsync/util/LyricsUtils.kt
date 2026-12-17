@@ -191,6 +191,7 @@ suspend fun downloadLyrics(
     songs: List<Song>,
     viewModel: HomeViewModel,
     context: Context,
+    batchId: String,
     onProgressUpdate: (
         successCount: Int,
         noLyricsCount: Int,
@@ -221,6 +222,7 @@ suspend fun downloadLyrics(
                 song,
                 viewModel,
                 context,
+                batchId,
                 onFailedSongInfoResponse = {
                     failedCount++
                     consecutiveNotFound++
@@ -282,14 +284,20 @@ private suspend fun downloadLyricsForSong(
     song: Song,
     viewModel: HomeViewModel,
     context: Context,
+    batchId: String,
     onFailedSongInfoResponse: (Throwable) -> Unit,
     onSuccessfulSongInfoResponse: () -> Unit,
     onFailedLyricsResponse: (Throwable) -> Unit,
     onLyricsSaved: () -> Unit
 ) {
     runCatching {
+        val query = SongInfo(
+            song.title,
+            song.artist,
+            durationMs = song.durationMs.takeIf { viewModel.userSettingsController.matchByDuration }
+        )
         viewModel
-            .getSongInfo(SongInfo(song.title, song.artist))
+            .getSongInfo(query)
             ?: throw NullPointerException("Song info result is null")
     }
         .onFailure(onFailedSongInfoResponse)
@@ -313,20 +321,42 @@ private suspend fun downloadLyricsForSong(
                         viewModel.userSettingsController.directlyModifyTimestamps
                     )
 
-                    if (viewModel.userSettingsController.embedLyricsIntoFiles) {
-                        embedLyricsInFile(
-                            context,
-                            song.filePath ?: throw NullPointerException("File path is null"),
-                            lrcContent
+                    val embed = viewModel.userSettingsController.embedLyricsIntoFiles
+                    val mode = if (embed) LyricsBackupMode.EMBEDDED else LyricsBackupMode.LRC
+                    val songPath = song.filePath ?: throw NullPointerException("File path is null")
+                    val backupId = if (viewModel.userSettingsController.backupLyricsBeforeOverwrite) {
+                        LyricsBackupManager.prepareForSave(
+                            context = context,
+                            batchId = batchId,
+                            songPath = songPath,
+                            songTitle = song.title,
+                            artist = song.artist,
+                            mode = mode,
+                            writtenContent = lrcContent,
                         )
-                    } else {
-                        writeLyricsToFile(
-                            song.filePath.toLrcFile(),
-                            lrcContent,
-                            context,
-                            song,
-                            viewModel.userSettingsController.sdCardPath
-                        )
+                    } else null
+
+                    try {
+                        if (embed) {
+                            val embedded = embedLyricsInFile(context, songPath, lrcContent)
+                            if (!embedded) throw IllegalStateException("Failed to embed lyrics")
+                        } else {
+                            writeLyricsToFile(
+                                song.filePath.toLrcFile(),
+                                lrcContent,
+                                context,
+                                song,
+                                viewModel.userSettingsController.sdCardPath
+                            )
+                        }
+                        backupId?.let { LyricsBackupStore.commit(context, it) }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        backupId?.let { LyricsBackupStore.discard(context, it) }
+                        throw e
+                    } catch (e: Throwable) {
+                        backupId?.let { LyricsBackupStore.discard(context, it) }
+                        onFailedLyricsResponse(e)
+                        return@onSuccess
                     }
 
                     onLyricsSaved()

@@ -15,6 +15,7 @@ import pl.lambada.songsync.ui.screens.home.HomeScreen
 import pl.lambada.songsync.ui.screens.home.HomeViewModel
 import pl.lambada.songsync.ui.screens.lyricsFetch.LyricsFetchScreen
 import pl.lambada.songsync.ui.screens.lyricsFetch.LyricsFetchViewModel
+import pl.lambada.songsync.ui.screens.settings.BackupsScreen
 import pl.lambada.songsync.ui.screens.settings.SettingsScreen
 import pl.lambada.songsync.ui.screens.settings.SettingsViewModel
 
@@ -68,6 +69,12 @@ fun Navigator(
                     navController = navController
                 )
             }
+            animatedComposable<ScreenBackups> {
+                BackupsScreen(
+                    onBack = { navController.popBackStack() },
+                    userSettingsController = userSettingsController,
+                )
+            }
         }
     }
 }
@@ -81,9 +88,10 @@ data class LyricsFetchScreen(
     private val artists: String? = null,
     private val coverUri: String? = null,
     private val filePath: String? = null,
+    private val durationMs: Long? = null,
 ) {
     fun source() = if (songName != null && artists != null && filePath != null) {
-        LocalSong(songName, artists, coverUri, filePath)
+        LocalSong(songName, artists, coverUri, filePath, durationMs)
     } else null
 }
 
@@ -93,7 +101,11 @@ data class LocalSong(
     val artists: String,
     val coverUri: String?,
     val filePath: String,
+    val durationMs: Long? = null,
 )
 
 @Serializable
 object ScreenSettings
+
+@Serializable
+object ScreenBackups

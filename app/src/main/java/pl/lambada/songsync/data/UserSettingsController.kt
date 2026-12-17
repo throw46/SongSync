@@ -20,6 +20,14 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
     var skipExistingLyrics by mutableStateOf(dataStore.get(skipExistingLyricsKey, true))
         private set
 
+    var backupLyricsBeforeOverwrite by mutableStateOf(
+        dataStore.get(backupLyricsBeforeOverwriteKey, true)
+    )
+        private set
+
+    var matchByDuration by mutableStateOf(dataStore.get(matchByDurationKey, true))
+        private set
+
     var selectedProvider by mutableStateOf(
         Providers.entries
             .find { it.displayName == dataStore.get(selectedProviderKey, Providers.SPOTIFY.displayName) }
@@ -59,7 +67,7 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
     var showPath by mutableStateOf(dataStore.get(showPathKey, false))
         private set
 
-    var directlyModifyTimestamps by mutableStateOf(dataStore.get(directlyModifyTimestampsKey, false))
+    var directlyModifyTimestamps by mutableStateOf(dataStore.get(directlyModifyTimestampsKey, true))
         private set
 
     var sortOrder by mutableStateOf(
@@ -82,6 +90,16 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
     fun updateSkipExistingLyrics(to: Boolean) {
         dataStore.set(skipExistingLyricsKey, to)
         skipExistingLyrics = to
+    }
+
+    fun updateBackupLyricsBeforeOverwrite(to: Boolean) {
+        dataStore.set(backupLyricsBeforeOverwriteKey, to)
+        backupLyricsBeforeOverwrite = to
+    }
+
+    fun updateMatchByDuration(to: Boolean) {
+        dataStore.set(matchByDurationKey, to)
+        matchByDuration = to
     }
 
     fun updateSelectedProviders(to: Providers) {
@@ -157,6 +175,8 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
 
 private val embedKey = booleanPreferencesKey("embed_lyrics")
 private val skipExistingLyricsKey = booleanPreferencesKey("skip_existing_lyrics")
+private val backupLyricsBeforeOverwriteKey = booleanPreferencesKey("backup_lyrics_before_overwrite")
+private val matchByDurationKey = booleanPreferencesKey("match_by_duration")
 private val selectedProviderKey = stringPreferencesKey("provider")
 private val blacklistedFoldersKey = stringPreferencesKey("blacklist")
 private val hideLyricsKey = booleanPreferencesKey("hide_lyrics")

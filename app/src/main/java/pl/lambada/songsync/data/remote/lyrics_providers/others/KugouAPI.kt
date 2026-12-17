@@ -9,6 +9,8 @@ import pl.lambada.songsync.domain.model.lyrics_providers.others.KugouKrcsRespons
 import pl.lambada.songsync.domain.model.lyrics_providers.others.KugouLyricsDownloadResponse
 import pl.lambada.songsync.domain.model.lyrics_providers.others.KugouSearchResponse
 import pl.lambada.songsync.util.EmptyQueryException
+import pl.lambada.songsync.util.TrackCandidate
+import pl.lambada.songsync.util.TrackMatcher
 import pl.lambada.songsync.util.networking.Ktor.client
 import pl.lambada.songsync.util.networking.Ktor.json
 
@@ -30,24 +32,33 @@ class KugouAPI {
             parameter("format", "json")
             parameter("keyword", search)
             parameter("page", 1)
-            parameter("pagesize", offset + 1)
+            parameter("pagesize", (offset + 10).coerceAtMost(50))
             parameter("showtype", 1)
         }
         if (response.status.value !in 200..299) return null
 
         val body = response.bodyAsText(Charsets.UTF_8)
         val result = runCatching { json.decodeFromString<KugouSearchResponse>(body) }.getOrNull() ?: return null
-        val song = result.data?.info?.getOrNull(offset) ?: return null
-        val title = song.songname?.takeIf { it.isNotBlank() } ?: query.songName ?: return null
-        val hash = song.hash?.takeIf { it.isNotBlank() } ?: return null
+        val candidates = result.data?.info.orEmpty().mapNotNull { song ->
+            val title = song.songname?.takeIf { it.isNotBlank() } ?: query.songName ?: return@mapNotNull null
+            val hash = song.hash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val artist = song.singername ?: query.artistName
+            val durationMs = song.duration?.let { it * 1000L }
 
-        return SongInfo(
-            songName = title,
-            artistName = song.singername ?: query.artistName,
-            durationMs = song.duration?.let { it * 1000L },
-            kugouHash = hash,
-            kugouAlbumAudioId = song.albumAudioId
-        )
+            TrackCandidate(
+                value = SongInfo(
+                    songName = title,
+                    artistName = artist,
+                    durationMs = durationMs,
+                    kugouHash = hash,
+                    kugouAlbumAudioId = song.albumAudioId
+                ),
+                title = title,
+                artist = artist,
+                durationMs = durationMs
+            )
+        }
+        return TrackMatcher.rank(query, candidates).getOrNull(offset)
     }
 
     /**

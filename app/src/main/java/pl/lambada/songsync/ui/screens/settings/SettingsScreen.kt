@@ -35,6 +35,9 @@ import pl.lambada.songsync.ui.screens.settings.components.AppInfoSection
 import pl.lambada.songsync.ui.screens.settings.components.ContributorsSection
 import pl.lambada.songsync.ui.screens.settings.components.CreditsSection
 import pl.lambada.songsync.ui.screens.settings.components.ExternalLinkSection
+import pl.lambada.songsync.ui.screens.settings.components.BackupsEntry
+import pl.lambada.songsync.ui.screens.settings.components.BackupLyricsSwitch
+import pl.lambada.songsync.ui.screens.settings.components.MatchDurationSwitch
 import pl.lambada.songsync.ui.screens.settings.components.MarqueeSwitch
 import pl.lambada.songsync.ui.screens.settings.components.MultiPersonSwitch
 import pl.lambada.songsync.ui.screens.settings.components.PureBlackThemeSwitch
@@ -54,6 +57,7 @@ import pl.lambada.songsync.util.ext.getVersion
 import pl.lambada.songsync.util.hasAllFilesAccess
 import pl.lambada.songsync.util.hasNotificationListenerAccess
 import pl.lambada.songsync.util.hasPostNotificationsPermission
+import pl.lambada.songsync.ui.ScreenBackups
 
 /**
  * Composable function for AboutScreen component.
@@ -155,6 +159,23 @@ fun SettingsScreen(
                     selected = userSettingsController.directlyModifyTimestamps,
                     onToggle = { userSettingsController.updateDirectlyModifyTimestamps(it) }
                 )
+            }
+            item {
+                BackupLyricsSwitch(
+                    selected = userSettingsController.backupLyricsBeforeOverwrite,
+                    onToggle = { userSettingsController.updateBackupLyricsBeforeOverwrite(it) }
+                )
+            }
+            item {
+                MatchDurationSwitch(
+                    selected = userSettingsController.matchByDuration,
+                    onToggle = { userSettingsController.updateMatchByDuration(it) }
+                )
+            }
+
+            item { SettingsHeadLabel(label = stringResource(R.string.lyrics_backups)) }
+            item {
+                BackupsEntry(onClick = { navController.navigate(ScreenBackups) })
             }
 
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {

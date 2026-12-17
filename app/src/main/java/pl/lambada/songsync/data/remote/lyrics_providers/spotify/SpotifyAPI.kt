@@ -21,6 +21,8 @@ import pl.lambada.songsync.domain.model.lyrics_providers.spotify.TrackSearchResu
 import pl.lambada.songsync.domain.model.lyrics_providers.spotify.WebPlayerTokenResponse
 import pl.lambada.songsync.util.EmptyQueryException
 import pl.lambada.songsync.util.NoTrackFoundException
+import pl.lambada.songsync.util.TrackCandidate
+import pl.lambada.songsync.util.TrackMatcher
 import pl.lambada.songsync.util.networking.Ktor.client
 import pl.lambada.songsync.util.networking.Ktor.json
 import java.io.IOException
@@ -185,8 +187,8 @@ class SpotifyAPI {
         // the variables). Encoding it separately double-encoded spaces and degraded Spotify's matching.
         val variables = buildJsonObject {
             put("searchTerm", searchTerm)
-            put("offset", offset ?: 0)
-            put("limit", 1)
+            put("offset", 0)
+            put("limit", ((offset ?: 0) + 10).coerceAtMost(50))
             put("numberOfTopResults", 20)
             put("includeAudiobooks", false)
         }.toString()
@@ -224,18 +226,27 @@ class SpotifyAPI {
             val items = result.data.searchV2.tracksV2.items
             if (items.isEmpty()) throw NoTrackFoundException()
 
-            val track = items[0].item.data
-            val artists = track.artists.items.joinToString(", ") { it.profile.name }
-            val albumArtURL = track.albumOfTrack.coverArt.sources.firstOrNull()?.url
-            val spotifyURL = "https://open.spotify.com/track/${track.id}"
-
-            return SongInfo(
-                songName = track.name,
-                artistName = artists,
-                songLink = spotifyURL,
-                albumCoverLink = albumArtURL,
-                durationMs = track.duration.totalMilliseconds.toLong()
-            )
+            val candidates = items.map { item ->
+                val track = item.item.data
+                val artists = track.artists.items.joinToString(", ") { it.profile.name }
+                val albumArtURL = track.albumOfTrack.coverArt.sources.firstOrNull()?.url
+                val spotifyURL = "https://open.spotify.com/track/${track.id}"
+                val durationMs = track.duration.totalMilliseconds.toLong()
+                TrackCandidate(
+                    value = SongInfo(
+                        songName = track.name,
+                        artistName = artists,
+                        songLink = spotifyURL,
+                        albumCoverLink = albumArtURL,
+                        durationMs = durationMs
+                    ),
+                    title = track.name,
+                    artist = artists,
+                    durationMs = durationMs
+                )
+            }
+            return TrackMatcher.rank(query, candidates).getOrNull(offset ?: 0)
+                ?: throw NoTrackFoundException()
         }
         throw IOException("Spotify search failed (HTTP $lastStatus)")
     }

@@ -3,6 +3,7 @@ package pl.lambada.songsync.ui.screens.home.components.batchDownload
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -14,6 +15,8 @@ fun DownloadCompleteDialog(
     noLyricsCount: Int,
     failedCount: Int,
     skippedCount: Int,
+    canUndo: Boolean = false,
+    onUndo: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -34,6 +37,13 @@ fun DownloadCompleteDialog(
             Button(onClick = onDismiss) {
                 Text(text = stringResource(id = R.string.ok))
             }
-        }
+        },
+        dismissButton = if (canUndo) {
+            {
+                OutlinedButton(onClick = onUndo) {
+                    Text(text = stringResource(id = R.string.undo_batch))
+                }
+            }
+        } else null
     )
 }

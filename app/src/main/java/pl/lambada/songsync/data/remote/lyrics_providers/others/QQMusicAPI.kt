@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 import pl.lambada.songsync.domain.model.SongInfo
 import pl.lambada.songsync.domain.model.lyrics_providers.others.QQMusicSearchResponse
 import pl.lambada.songsync.util.EmptyQueryException
+import pl.lambada.songsync.util.TrackCandidate
+import pl.lambada.songsync.util.TrackMatcher
 import pl.lambada.songsync.util.networking.Ktor.client
 import pl.lambada.songsync.util.networking.Ktor.json
 
@@ -54,16 +56,22 @@ class QQMusicAPI {
         val responseBody = response.bodyAsText(Charsets.UTF_8)
         val result = runCatching { json.decodeFromString<QQMusicSearchResponse>(responseBody) }.getOrNull()
             ?: return null
-        val song = result.data.song.list.getOrNull(offset) ?: return null
-
-        val artists = song.singer.joinToString(", ") { it.name }
-
-        return SongInfo(
-            songName = song.title,
-            artistName = artists,
-            qqSongMid = song.mid,
-            durationMs = song.interval?.let { it * 1000L }
-        )
+        val candidates = result.data.song.list.map { song ->
+            val artists = song.singer.joinToString(", ") { it.name }
+            val durationMs = song.interval?.let { it * 1000L }
+            TrackCandidate(
+                value = SongInfo(
+                    songName = song.title,
+                    artistName = artists,
+                    qqSongMid = song.mid,
+                    durationMs = durationMs
+                ),
+                title = song.title,
+                artist = artists,
+                durationMs = durationMs
+            )
+        }
+        return TrackMatcher.rank(query, candidates).getOrNull(offset)
     }
 
     /**

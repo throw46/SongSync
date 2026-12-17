@@ -179,4 +179,35 @@
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
     </plurals>
+    <string name="backup_lyrics_before_overwrite">Back up lyrics before overwriting</string>
+    <string name="backup_lyrics_before_overwrite_summary">Keeps previous lyrics in app storage so saves and batches can be undone. Turn off to skip creating backups.</string>
+    <string name="match_by_duration">Match by song duration</string>
+    <string name="match_by_duration_summary">Prefers search results whose track length matches the song. Lyrics that end early still match.</string>
+    <string name="lyrics_backups">Lyrics backups</string>
+    <string name="lyrics_backups_summary">Manage, restore, or delete backups of previous lyrics</string>
+    <string name="backups_summary">%1$d backups (%2$s)</string>
+    <string name="backup_batch_title">Batch %1$s</string>
+    <string name="backup_single_title">Single save %1$s</string>
+    <string name="backup_mode_lrc">.lrc file</string>
+    <string name="backup_mode_embedded">Embedded lyrics</string>
+    <string name="backup_action_replace">Replaced existing lyrics</string>
+    <string name="backup_action_created">Created new lyrics</string>
+    <string name="delete">Delete</string>
+    <string name="restore">Restore</string>
+    <string name="restore_all">Restore all</string>
+    <string name="undo_batch">Undo batch</string>
+    <string name="delete_backups">Delete backups</string>
+    <string name="delete_all_backups">Delete all backups</string>
+    <string name="delete_all_backups_confirm">Delete all lyrics backups? This cannot be undone.</string>
+    <string name="delete_batch_backups_confirm">Delete backups for this batch? This cannot be undone.</string>
+    <string name="no_backups">No lyrics backups stored.</string>
+    <string name="backups_disabled_note">Backup on overwrite is disabled. Existing backups can still be restored or deleted.</string>
+    <string name="restore_confirm_title">Restore backup?</string>
+    <string name="restore_confirm_message">Restore previous lyrics for %1$d song(s)? Current lyrics written by SongSync will be replaced.</string>
+    <string name="restore_conflict_title">Songs changed since backup</string>
+    <string name="restore_conflict_message">%1$d song(s) have lyrics that changed after SongSync wrote them. Restore anyway and overwrite the newer lyrics, or skip them?</string>
+    <string name="restore_anyway">Restore anyway</string>
+    <string name="skip_changed">Skip changed</string>
+    <string name="restore_report_title">Restore result</string>
+    <string name="restore_report_body">Restored: %1$d\nSkipped (changed): %2$d\nMissing song files: %3$d\nFailed: %4$d</string>
 </resources>

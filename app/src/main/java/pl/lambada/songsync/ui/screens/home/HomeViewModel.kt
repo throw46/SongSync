@@ -126,6 +126,7 @@ class HomeViewModel(
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.DATA,
                 MediaStore.Audio.Media.ALBUM_ID,
+                MediaStore.Audio.Media.DURATION,
             )
             val sortOrder = sortBy.name + " " + sortOrder.queryName
 
@@ -148,6 +149,7 @@ class HomeViewModel(
                 val artistColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val albumIdColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                 val pathColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+                val durationColumn = it.getColumnIndex(MediaStore.Audio.Media.DURATION)
 
                 while (it.moveToNext()) {
                     val title = it.getString(titleColumn).let { str ->
@@ -158,6 +160,9 @@ class HomeViewModel(
                     }
                     val albumId = it.getLong(albumIdColumn)
                     val filePath = it.getString(pathColumn)
+                    val durationMs = if (durationColumn >= 0) {
+                        it.getLong(durationColumn).takeIf { duration -> duration > 0 }
+                    } else null
 
                     @Suppress("SpellCheckingInspection")
                     val sArtworkUri = Uri.parse("content://media/external/audio/albumart")
@@ -166,7 +171,7 @@ class HomeViewModel(
                         albumId
                     )
 
-                    val song = Song(title, artist, imgUri, filePath)
+                    val song = Song(title, artist, imgUri, filePath, durationMs)
                     songs.add(song)
                 }
             }
@@ -333,15 +338,17 @@ class HomeViewModel(
             failedCount: Int,
             skippedCount: Int
         ) -> Unit,
-        onDownloadComplete: () -> Unit,
+        onDownloadComplete: (batchId: String) -> Unit,
         onRateLimitReached: () -> Unit
     ) = viewModelScope.launch {
+        val batchId = "batch-${System.currentTimeMillis()}"
         downloadLyrics(
             songs = songsToBatchDownload,
             viewModel = this@HomeViewModel,
             context = context,
+            batchId = batchId,
             onProgressUpdate = onProgressUpdate,
-            onDownloadComplete = onDownloadComplete,
+            onDownloadComplete = { onDownloadComplete(batchId) },
             onRateLimitReached = onRateLimitReached,
         )
     }

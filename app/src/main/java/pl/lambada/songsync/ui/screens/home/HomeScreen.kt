@@ -335,7 +335,10 @@ fun HomeScreenLoaded(
                                     songName = viewModel.playingSongTitle,
                                     artists = viewModel.playingSongArtist,
                                     coverUri = viewModel.playingSongAlbumArt.toString(),
-                                    filePath = viewModel.playingSongFilePath
+                                    filePath = viewModel.playingSongFilePath,
+                                    durationMs = viewModel.allSongs
+                                        ?.firstOrNull { it.filePath != null && it.filePath + ".nowplaying" == viewModel.playingSongFilePath }
+                                        ?.durationMs
                                 )
                             )
                         },
@@ -372,7 +375,8 @@ fun HomeScreenLoaded(
                                 songName = song.title ?: error("song.title was null"),
                                 artists = song.artist ?: "",
                                 coverUri = song.imgUri.toString(),
-                                filePath = song.filePath
+                                filePath = song.filePath,
+                                durationMs = song.durationMs
                             )
                         )
                     },

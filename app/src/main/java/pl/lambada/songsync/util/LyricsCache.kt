@@ -101,7 +101,8 @@ object LyricsCache {
 
     /** Search result key: one entry per provider, query and retry offset. */
     fun searchKey(provider: Providers, query: SongInfo, offset: Int): String =
-        "q|${provider.name}|${normalize(query.songName)}|${normalize(query.artistName)}|$offset"
+        "q|${provider.name}|${normalize(query.songName)}|${normalize(query.artistName)}" +
+            "|d=${query.durationMs ?: 0}|$offset"
 
     /**
      * Lyrics key. Uses the provider's own track handle when it has one, otherwise title/artist/duration,
