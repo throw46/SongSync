@@ -1,4 +1,4 @@
-package pl.lambada.songsync.ui.screens.init.components.permissions
+package pl.lambada.songsync.ui.screens.settings.components.permissions
 
 import android.content.ComponentName
 import android.content.Intent

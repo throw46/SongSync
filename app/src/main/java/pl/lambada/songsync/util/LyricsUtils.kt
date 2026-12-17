@@ -175,12 +175,15 @@ fun handleSecurityException(
  * Defines possible provider choices
  */
 enum class Providers(val displayName: String, val hasWordByWord: Boolean) {
+    ALL("All providers", false),
     APPLE("Apple Music", true),
     LRCLIB("LRCLib", false),
     SPOTIFY("Spotify", false),
-    MUSIXMATCH("Musixmatch", false),
     QQMUSIC("QQ Music", true),
     NETEASE("Netease", false) { val inf = 0 },
+    KUGOU("Kugou", false),
+    BETTERLYRICS("BetterLyrics", true),
+    LYRICSPLUS("LyricsPlus", true),
 }
 
 // only for invoking the task and handling and reporting progress
@@ -188,41 +191,90 @@ suspend fun downloadLyrics(
     songs: List<Song>,
     viewModel: HomeViewModel,
     context: Context,
-    onProgressUpdate: (successCount: Int, noLyricsCount: Int, failedCount: Int) -> Unit,
+    onProgressUpdate: (
+        successCount: Int,
+        noLyricsCount: Int,
+        failedCount: Int,
+        skippedCount: Int
+    ) -> Unit,
     onDownloadComplete: () -> Unit,
     onRateLimitReached: () -> Unit,
 ) {
     var successCount = 0
     var noLyricsCount = 0
     var failedCount = 0
+    var skippedCount = 0
     var consecutiveNotFound = 0
 
     songs.forEach { song ->
-        downloadLyricsForSong(
-            song,
-            viewModel,
-            context,
-            onFailedSongInfoResponse = {
-                failedCount++
-                consecutiveNotFound++
-                if (consecutiveNotFound >= 5) onRateLimitReached()
-            },
-            onSuccessfulSongInfoResponse = { consecutiveNotFound = 0 },
-            onFailedLyricsResponse = {
-                if (it is NullPointerException || it is FileNotFoundException)
-                    noLyricsCount++
-                else {
-                    failedCount++
-                    consecutiveNotFound++
-                }
-            },
-            onLyricsSaved = { successCount++ }
+        val skipExistingLyrics = viewModel.userSettingsController.skipExistingLyrics
+        val shouldSkip = skipExistingLyrics && hasExistingLyrics(
+            context = context,
+            song = song,
+            embedded = viewModel.userSettingsController.embedLyricsIntoFiles
         )
 
-        onProgressUpdate(successCount, noLyricsCount, failedCount)
+        if (shouldSkip) {
+            skippedCount++
+        } else {
+            downloadLyricsForSong(
+                song,
+                viewModel,
+                context,
+                onFailedSongInfoResponse = {
+                    failedCount++
+                    consecutiveNotFound++
+                    if (consecutiveNotFound >= 5) onRateLimitReached()
+                },
+                onSuccessfulSongInfoResponse = { consecutiveNotFound = 0 },
+                onFailedLyricsResponse = {
+                    if (it is NullPointerException || it is FileNotFoundException)
+                        noLyricsCount++
+                    else {
+                        failedCount++
+                        consecutiveNotFound++
+                    }
+                },
+                onLyricsSaved = { successCount++ }
+            )
+        }
+
+        onProgressUpdate(successCount, noLyricsCount, failedCount, skippedCount)
     }
 
     onDownloadComplete()
+}
+
+/**
+ * Checks whether the song already has lyrics in whichever place batch mode would write them:
+ * embedded tags when [embedded] is true, otherwise a sibling `.lrc` file.
+ * Any read error returns false (the song is processed normally).
+ */
+private fun hasExistingLyrics(context: Context, song: Song, embedded: Boolean): Boolean {
+    val filePath = song.filePath ?: return false
+    return try {
+        if (embedded) {
+            hasEmbeddedLyrics(context, filePath)
+        } else {
+            filePath.toLrcFile()?.let { it.exists() && it.length() > 0 } == true
+        }
+    } catch (e: Exception) {
+        Log.e("LyricsUtils", "Error checking existing lyrics for ${song.filePath}: ${e.message}")
+        false
+    }
+}
+
+private fun hasEmbeddedLyrics(context: Context, filePath: String): Boolean {
+    val fd = getFileDescriptorFromPath(context, filePath, "r") ?: return false
+    return try {
+        val metadata = TagLib.getMetadata(fd.dup().detachFd(), false) ?: return false
+        metadata.propertyMap["LYRICS"]?.any { it.isNotBlank() } == true
+    } catch (e: Exception) {
+        Log.e("LyricsUtils", "Error reading embedded lyrics for $filePath: ${e.message}")
+        false
+    } finally {
+        runCatching { fd.close() }
+    }
 }
 
 // only for retrieval, processing, and saving data

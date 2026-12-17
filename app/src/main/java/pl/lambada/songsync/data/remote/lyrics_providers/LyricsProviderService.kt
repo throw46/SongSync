@@ -1,16 +1,30 @@
 package pl.lambada.songsync.data.remote.lyrics_providers
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import pl.lambada.songsync.data.remote.lyrics_providers.apple.AppleAPI
+import pl.lambada.songsync.data.remote.lyrics_providers.others.BetterLyricsAPI
+import pl.lambada.songsync.data.remote.lyrics_providers.others.KugouAPI
 import pl.lambada.songsync.data.remote.lyrics_providers.others.LRCLibAPI
-import pl.lambada.songsync.data.remote.lyrics_providers.others.MusixmatchAPI
+import pl.lambada.songsync.data.remote.lyrics_providers.others.LyricsPlusAPI
 import pl.lambada.songsync.data.remote.lyrics_providers.others.NeteaseAPI
 import pl.lambada.songsync.data.remote.lyrics_providers.others.QQMusicAPI
 import pl.lambada.songsync.data.remote.lyrics_providers.spotify.SpotifyAPI
 import pl.lambada.songsync.data.remote.lyrics_providers.spotify.SpotifyLyricsAPI
+import pl.lambada.songsync.domain.model.ProviderLyricsResult
+import pl.lambada.songsync.domain.model.ResolvedLyrics
 import pl.lambada.songsync.domain.model.SongInfo
 import pl.lambada.songsync.util.EmptyQueryException
 import pl.lambada.songsync.util.InternalErrorException
+import pl.lambada.songsync.util.LyricsCache
 import pl.lambada.songsync.util.NoTrackFoundException
 import pl.lambada.songsync.util.Providers
 import java.io.FileNotFoundException
@@ -18,42 +32,24 @@ import java.net.UnknownHostException
 
 /**
  * Service class for interacting with different lyrics providers.
+ *
+ * Every provider search/lyrics lookup goes through [LyricsCache], so retries, rotations, batch runs and
+ * the "All providers" check reuse recent results instead of re-querying.
  */
 class LyricsProviderService {
-    // Spotify API token
     private val spotifyAPI = SpotifyAPI()
 
-    // Spotify Track Url
-    private var spotifyUrl = ""
+    // Last track resolved by getSongInfo (carries ids, duration and display metadata)
+    private var currentSong: SongInfo? = null
 
-    // LRCLib Track ID
-    private var lrcLibID = 0
-
-    // QQMusic request payload
-    private var qqPayload = ""
-
-    // Netease Track ID and stuff
-    private var neteaseID = 0L
-    
-    // Apple API
-    private val appleAPI = AppleAPI()
-    
-    // Apple Track ID
-    private var appleID = 0L
-
-    // Musixmatch Song Info
-    private var musixmatchSongInfo: SongInfo? = null
-    // TODO: Use values from SongInfo object returned by search instead of storing them here
+    // Result picked when the selected provider is ALL (used by quick search / batch download).
+    private var allProvidersChoice: ProviderLyricsResult? = null
 
     /**
-     * Refreshes the access token by sending a request to the Spotify API.
-     */
-    suspend fun refreshSpotifyToken() = kotlin.runCatching {
-        spotifyAPI.refreshToken()
-    }
-
-    /**
-     * Gets song information from the Spotify API.
+     * Gets song information (and thereby a provider-specific track handle) for the query.
+     * When [provider] is [Providers.ALL] every provider is checked in parallel and the best result
+     * (word-by-word preferred) is cached for the following [getSyncedLyrics] call.
+     *
      * @param query The SongInfo object with songName and artistName fields filled.
      * @param offset (optional) The offset used for trying to find a better match or searching again.
      * @return The SongInfo object containing the song information.
@@ -67,43 +63,298 @@ class LyricsProviderService {
     )
     suspend fun getSongInfo(query: SongInfo, offset: Int = 0, provider: Providers): SongInfo? {
         return try {
-            when (provider) {
-                Providers.SPOTIFY -> spotifyAPI.getSongInfo(query, offset).also {
-                    spotifyUrl = it?.songLink ?: ""
-                } ?: throw NoTrackFoundException()
-                
-                Providers.LRCLIB -> LRCLibAPI().getSongInfo(query, offset).also {
-                    lrcLibID = it?.lrcLibID ?: 0
-                } ?: throw NoTrackFoundException()
+            val found = when (provider) {
+                Providers.ALL -> {
+                    val best = bestResultOf(searchAllProviders(query).toList())
+                    allProvidersChoice = best
+                    best?.songInfo ?: throw NoTrackFoundException()
+                }
 
-                Providers.NETEASE -> NeteaseAPI().getSongInfo(query, offset).also {
-                    neteaseID = it?.neteaseID ?: 0
-                } ?: throw NoTrackFoundException()
-
-                Providers.QQMUSIC -> QQMusicAPI().getSongInfo(query, offset).also {
-                    qqPayload = it?.qqPayload ?: ""
-                } ?: throw NoTrackFoundException()
-
-                Providers.APPLE -> appleAPI.getSongInfo(query, offset).also {
-                    appleID = it?.appleID ?: 0
-                } ?: throw NoTrackFoundException()
-
-                Providers.MUSIXMATCH -> MusixmatchAPI().getSongInfo(query, offset).also {
-                    musixmatchSongInfo = it
-                } ?: throw NoTrackFoundException()
-            }
+                else -> searchProvider(provider, query, offset)
+            } ?: throw NoTrackFoundException()
+            currentSong = found
+            found
         } catch (e: Exception) {
             when (e) {
-                is InternalErrorException, is NoTrackFoundException, is EmptyQueryException -> throw e
+                is InternalErrorException, is NoTrackFoundException, is EmptyQueryException,
+                is UnknownHostException, is CancellationException -> throw e
                 else -> throw InternalErrorException(Log.getStackTraceString(e))
             }
         }
     }
 
     /**
-     * Gets synced lyrics using the song link and returns them as a string formatted as an LRC file.
-     * @param songLink The link to the song.
-     * @return The synced lyrics as a string.
+     * Resolves lyrics for [query] without the user having to try providers one by one: the selected
+     * [preferred] provider is tried first, then (only if it has no timed lyrics) all remaining providers
+     * are queried in parallel and the best result (word-by-word first) is returned.
+     *
+     * @return the provider that actually supplied the lyrics, its matched track and the LRC, or null.
+     */
+    suspend fun resolveLyrics(
+        query: SongInfo,
+        preferred: Providers,
+        offset: Int = 0,
+        includeTranslation: Boolean = false,
+        includeRomanization: Boolean = false,
+        multiPersonWordByWord: Boolean = false,
+    ): ResolvedLyrics? {
+        if (preferred == Providers.ALL) {
+            val best = bestResultOf(
+                searchAllProviders(
+                    query = query,
+                    includeTranslationNetEase = includeTranslation,
+                    includeRomanizationNetEase = includeRomanization,
+                    multiPersonWordByWord = multiPersonWordByWord,
+                ).toList()
+            )
+            allProvidersChoice = best
+            return best?.toResolved()
+        }
+
+        // 1. The provider the user picked (also serves cache hits instantly).
+        val preferredSong = try {
+            getSongInfo(query, offset, preferred)
+        } catch (e: UnknownHostException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (preferredSong != null) {
+            val lyrics = try {
+                lyricsFor(
+                    provider = preferred,
+                    song = preferredSong,
+                    title = preferredSong.songName,
+                    artist = preferredSong.artistName,
+                    durationMs = preferredSong.durationMs ?: query.durationMs,
+                    includeTranslation = includeTranslation,
+                    includeRomanization = includeRomanization,
+                    multiPersonWordByWord = multiPersonWordByWord,
+                )
+            } catch (e: UnknownHostException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (!lyrics.isNullOrBlank()) {
+                return ResolvedLyrics(preferred, preferredSong, lyrics)
+            }
+        }
+
+        // 2. Fallback: query the rest in parallel, capped so a song with no lyrics cannot hang the UI.
+        val collected = mutableListOf<ProviderLyricsResult>()
+        try {
+            withTimeoutOrNull(FALLBACK_TIMEOUT_MS) {
+                searchAllProviders(
+                    query = query,
+                    includeTranslationNetEase = includeTranslation,
+                    includeRomanizationNetEase = includeRomanization,
+                    multiPersonWordByWord = multiPersonWordByWord,
+                    exclude = setOf(preferred),
+                ).collect { collected += it }
+            }
+        } catch (e: UnknownHostException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Keep whatever arrived before the failure.
+        }
+        return bestResultOf(collected)?.toResolved()
+    }
+
+    /**
+     * Queries every lyric provider in parallel for [query] (search + lyrics) and emits one result per
+     * provider as soon as it finishes. Providers are independent: one failing only affects its own entry.
+     * A DNS failure ([UnknownHostException]) is fatal and propagates to the collector so the caller can
+     * show the offline state.
+     */
+    fun searchAllProviders(
+        query: SongInfo,
+        includeTranslationNetEase: Boolean = false,
+        includeRomanizationNetEase: Boolean = false,
+        multiPersonWordByWord: Boolean = false,
+        exclude: Set<Providers> = emptySet(),
+        forceRefresh: Boolean = false,
+    ): Flow<ProviderLyricsResult> = channelFlow {
+        val providers = Providers.entries.filter { it != Providers.ALL && it !in exclude }
+        providers.forEach { provider ->
+            launch(Dispatchers.IO) {
+                val result = try {
+                    withTimeout(PROVIDER_TIMEOUT_MS) {
+                        fetchFromProvider(
+                            provider = provider,
+                            query = query,
+                            includeTranslationNetEase = includeTranslationNetEase,
+                            includeRomanizationNetEase = includeRomanizationNetEase,
+                            multiPersonWordByWord = multiPersonWordByWord,
+                            forceRefresh = forceRefresh,
+                        )
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    ProviderLyricsResult(provider, error = "Timed out")
+                } catch (e: UnknownHostException) {
+                    throw e
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    ProviderLyricsResult(provider, error = providerErrorMessage(e))
+                }
+                send(result)
+            }
+        }
+    }
+
+    /** Runs search + lyrics for a single provider without touching the shared current-song state. */
+    private suspend fun fetchFromProvider(
+        provider: Providers,
+        query: SongInfo,
+        includeTranslationNetEase: Boolean,
+        includeRomanizationNetEase: Boolean,
+        multiPersonWordByWord: Boolean,
+        forceRefresh: Boolean,
+    ): ProviderLyricsResult {
+        val song = searchProvider(provider, query, 0, forceRefresh)
+            ?: return ProviderLyricsResult(provider, error = "No match")
+
+        val lyrics = lyricsFor(
+            provider = provider,
+            song = song,
+            title = song.songName ?: query.songName,
+            artist = song.artistName ?: query.artistName,
+            durationMs = song.durationMs ?: query.durationMs,
+            includeTranslation = includeTranslationNetEase,
+            includeRomanization = includeRomanizationNetEase,
+            multiPersonWordByWord = multiPersonWordByWord,
+            forceRefresh = forceRefresh,
+        )
+
+        return ProviderLyricsResult(
+            provider = provider,
+            songInfo = song,
+            lyrics = lyrics,
+            error = if (lyrics == null) "No timed lyrics" else null
+        )
+    }
+
+    /** Provider search, cached per provider + normalized query + retry offset. */
+    private suspend fun searchProvider(
+        provider: Providers,
+        query: SongInfo,
+        offset: Int,
+        forceRefresh: Boolean = false,
+    ): SongInfo? {
+        val key = LyricsCache.searchKey(provider, query, offset)
+        if (!forceRefresh) {
+            LyricsCache.getSong(key)?.let { return it }
+        }
+
+        val song = when (provider) {
+            Providers.SPOTIFY -> spotifyAPI.getSongInfo(query, offset)
+            Providers.LRCLIB -> LRCLibAPI().getSongInfo(query, offset)
+            Providers.NETEASE -> NeteaseAPI().getSongInfo(query, offset)
+            Providers.QQMUSIC -> QQMusicAPI().getSongInfo(query, offset)
+            Providers.APPLE -> AppleAPI().getSongInfo(query, offset)
+            Providers.KUGOU -> KugouAPI().getSongInfo(query, offset)
+            Providers.BETTERLYRICS -> BetterLyricsAPI().getSongInfo(query, offset)
+            Providers.LYRICSPLUS -> LyricsPlusAPI().getSongInfo(query, offset)
+            Providers.ALL -> null
+        }
+
+        if (song != null) LyricsCache.putSong(key, song)
+        return song
+    }
+
+    /**
+     * Provider lyrics fetch, cached by track identity + formatting flags. Returns null when the provider
+     * has no timed lyrics for the track (also when the track handle it needs is missing).
+     */
+    private suspend fun lyricsFor(
+        provider: Providers,
+        song: SongInfo?,
+        title: String?,
+        artist: String?,
+        durationMs: Long?,
+        includeTranslation: Boolean,
+        includeRomanization: Boolean,
+        multiPersonWordByWord: Boolean,
+        forceRefresh: Boolean = false,
+    ): String? {
+        val key = LyricsCache.lyricsKey(
+            provider = provider,
+            song = song,
+            title = title,
+            artist = artist,
+            durationMs = durationMs,
+            includeTranslation = includeTranslation,
+            includeRomanization = includeRomanization,
+            multiPersonWordByWord = multiPersonWordByWord,
+        )
+        if (!forceRefresh) {
+            LyricsCache.getLyrics(key)?.let { return it }
+        }
+
+        val resolvedTitle = title ?: song?.songName
+        val resolvedArtist = artist ?: song?.artistName
+        val durationSec = (durationMs ?: song?.durationMs)?.let { (it / 1000).toInt() }?.takeIf { it > 0 }
+
+        val lyrics = when (provider) {
+            Providers.SPOTIFY -> SpotifyLyricsAPI().getSyncedLyrics(
+                resolvedTitle.orEmpty(),
+                resolvedArtist.orEmpty(),
+                durationMs ?: song?.durationMs,
+                multiPersonWordByWord
+            )
+
+            Providers.LRCLIB -> song?.lrcLibID?.let { LRCLibAPI().getSyncedLyrics(it) }
+
+            Providers.NETEASE -> song?.neteaseID?.let {
+                NeteaseAPI().getSyncedLyrics(it, includeTranslation, includeRomanization)
+            }
+
+            Providers.QQMUSIC -> song?.qqSongMid?.let {
+                QQMusicAPI().getSyncedLyrics(it, multiPersonWordByWord)
+            }
+
+            Providers.APPLE -> song?.appleID?.let {
+                AppleAPI().getSyncedLyrics(it, multiPersonWordByWord)
+            }
+
+            Providers.KUGOU -> song?.let { kugouSong ->
+                kugouSong.kugouHash?.let { hash ->
+                    KugouAPI().getSyncedLyrics(hash, kugouSong.kugouAlbumAudioId, durationSec)
+                }
+            }
+
+            Providers.BETTERLYRICS -> BetterLyricsAPI().getSyncedLyrics(
+                resolvedTitle.orEmpty(),
+                resolvedArtist.orEmpty(),
+                durationSec,
+                multiPersonWordByWord
+            )
+
+            Providers.LYRICSPLUS -> LyricsPlusAPI().getSyncedLyrics(
+                resolvedTitle.orEmpty(),
+                resolvedArtist.orEmpty(),
+                durationSec,
+                multiPersonWordByWord
+            )
+
+            Providers.ALL -> null
+        }
+
+        val clean = lyrics?.takeIf { it.isNotBlank() }
+        if (clean != null) LyricsCache.putLyrics(key, clean)
+        return clean
+    }
+
+    /**
+     * Gets synced lyrics for the track resolved by [getSongInfo], formatted as LRC.
+     * @return The synced lyrics as a string, or null when the provider has none.
      */
     suspend fun getSyncedLyrics(
         songTitle: String,
@@ -114,28 +365,48 @@ class LyricsProviderService {
         includeRomanizationNetEase: Boolean = false,
         multiPersonWordByWord: Boolean = false,
         unsyncedFallbackMusixmatch: Boolean = true
-    ): String? {
-        return when (provider) {
-            Providers.SPOTIFY -> SpotifyLyricsAPI().getSyncedLyrics(spotifyUrl)
-            Providers.LRCLIB -> LRCLibAPI().getSyncedLyrics(lrcLibID)
-            Providers.NETEASE -> NeteaseAPI().getSyncedLyrics(
-                neteaseID, includeTranslationNetEase, includeRomanizationNetEase
-            )
-
-            Providers.QQMUSIC -> QQMusicAPI().getSyncedLyrics(qqPayload, multiPersonWordByWord)
-
-            Providers.APPLE -> appleAPI.getSyncedLyrics(
-                appleID, multiPersonWordByWord
-            )
-
-            Providers.MUSIXMATCH -> MusixmatchAPI().getLyrics(
-                musixmatchSongInfo,
-                unsyncedFallbackMusixmatch
-            )
-        }
+    ): String? = when (provider) {
+        Providers.ALL -> allProvidersChoice?.lyrics
+        else -> lyricsFor(
+            provider = provider,
+            song = currentSong,
+            title = songTitle,
+            artist = artistName,
+            durationMs = currentSong?.durationMs,
+            includeTranslation = includeTranslationNetEase,
+            includeRomanization = includeRomanizationNetEase,
+            multiPersonWordByWord = multiPersonWordByWord,
+        )
     }
 
-    suspend fun getLyricsInLanguage(songId: Long, language: String): String? {
-        return MusixmatchAPI().getLyricsInLanguage(songId, language)
+    /**
+     * Musixmatch's public desktop API only returns placeholder lyrics without a signed-in token, so translated
+     * lyrics are unavailable now; kept so the (hideable) language selector code path stays functional.
+     */
+    suspend fun getLyricsInLanguage(songId: Long, language: String): String? = null
+
+    private fun bestResultOf(results: List<ProviderLyricsResult>): ProviderLyricsResult? =
+        results
+            .filter { it.hasLyrics && it.songInfo != null }
+            .sortedWith(
+                compareByDescending<ProviderLyricsResult> { it.provider.hasWordByWord }
+                    .thenBy { it.provider.ordinal }
+            )
+            .firstOrNull()
+
+    private fun ProviderLyricsResult.toResolved(): ResolvedLyrics? {
+        val song = songInfo ?: return null
+        val lrc = lyrics?.takeIf { it.isNotBlank() } ?: return null
+        return ResolvedLyrics(provider, song, lrc)
+    }
+
+    private fun providerErrorMessage(e: Exception): String = when (e) {
+        is NoTrackFoundException, is EmptyQueryException -> "No match"
+        else -> e.message?.takeIf { it.isNotBlank() } ?: "Request failed"
+    }
+
+    private companion object {
+        const val PROVIDER_TIMEOUT_MS = 30_000L
+        const val FALLBACK_TIMEOUT_MS = 12_000L
     }
 }

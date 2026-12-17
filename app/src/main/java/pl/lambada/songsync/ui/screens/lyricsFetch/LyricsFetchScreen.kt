@@ -42,13 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import pl.lambada.songsync.R
 import pl.lambada.songsync.ui.components.ProvidersDropdownMenu
+import pl.lambada.songsync.ui.screens.lyricsFetch.components.AllProvidersContent
 import pl.lambada.songsync.ui.screens.lyricsFetch.components.CloudProviderTitle
 import pl.lambada.songsync.ui.screens.lyricsFetch.components.FailedDialogue
 import pl.lambada.songsync.ui.screens.lyricsFetch.components.LocalSongContent
 import pl.lambada.songsync.ui.screens.lyricsFetch.components.NoConnectionDialogue
 import pl.lambada.songsync.ui.screens.lyricsFetch.components.NotSubmittedContent
 import pl.lambada.songsync.ui.screens.lyricsFetch.components.SuccessContent
-import pl.lambada.songsync.util.Providers
 import pl.lambada.songsync.util.showToast
 
 /**
@@ -148,12 +148,22 @@ fun SharedTransitionScope.LyricsFetchScreen(
                 )
             }
 
+            // Crossfade on the screen kind, not on queryState itself: in All-providers mode the
+            // result list updates on every provider completion and must not re-trigger the fade.
+            val queryScreen = when (viewModel.queryState) {
+                QueryStatus.NotSubmitted -> QueryScreen.NotSubmitted
+                QueryStatus.Pending -> QueryScreen.Pending
+                is QueryStatus.Success -> QueryScreen.Success
+                is QueryStatus.AllResults -> QueryScreen.AllResults
+                is QueryStatus.Failed -> QueryScreen.Failed
+                QueryStatus.NoConnection -> QueryScreen.NoConnection
+            }
             Crossfade(
-                viewModel.queryState,
+                queryScreen,
                 label = ""
-            ) { queryState ->
-                when (queryState) {
-                    QueryStatus.NotSubmitted -> NotSubmittedContent(
+            ) { screen ->
+                when (screen) {
+                    QueryScreen.NotSubmitted -> NotSubmittedContent(
                         querySong = viewModel.querySongName,
                         onQuerySongChange = { viewModel.querySongName = it },
                         queryArtist = viewModel.queryArtistName,
@@ -161,77 +171,88 @@ fun SharedTransitionScope.LyricsFetchScreen(
                         onGetLyricsRequest = { viewModel.loadSongInfo(context) }
                     )
 
-                    QueryStatus.Pending -> Column(
+                    QueryScreen.Pending -> Column(
                         Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Spacer(modifier = Modifier.height(10.dp))
                         CloudProviderTitle(
-                            selectedProvider = viewModel.userSettingsController.selectedProvider,
+                            selectedProvider = viewModel.displayProvider,
                             onExpandProvidersRequest = { expandedProviders = true }
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         CircularProgressIndicator()
                     }
 
-                    is QueryStatus.Success -> SuccessContent(
-                        result = queryState.song,
-                        onTryAgain = {
-                            viewModel.lrcOffset = 0
-                            viewModel.loadSongInfo(context, true)
-                        },
-                        onEdit = {
-                            viewModel.lrcOffset = 0
-                            viewModel.queryState = QueryStatus.NotSubmitted
-                        },
-                        directOffset = viewModel.userSettingsController.directlyModifyTimestamps,
-                        offset = viewModel.lrcOffset,
-                        onSetOffset = { viewModel.lrcOffset = it },
-                        onSaveLyrics = {
-                            viewModel.saveLyricsToFile(
-                                it,
-                                queryState.song,
-                                viewModel.source?.filePath?.replace(".nowplaying", ""),
-                                context,
-                                context.getString(R.string.generated_using)
-                            )
-                        },
-                        onEmbedLyrics = {
-                            viewModel.embedLyrics(
-                                it,
-                                viewModel.source?.filePath?.replace(".nowplaying", ""),
-                                context,
-                                queryState.song
-                            )
-                        },
-                        onCopyLyrics = {
-                            clipboardManager.setText(AnnotatedString(it))
+                    QueryScreen.Success -> {
+                        val queryState = viewModel.queryState as? QueryStatus.Success ?: return@Crossfade
+                        val song = queryState.song
+                        SuccessContent(
+                            result = song,
+                            onTryAgain = {
+                                viewModel.lrcOffset = 0
+                                viewModel.loadSongInfo(context, true)
+                            },
+                            onEdit = viewModel::editQuery,
+                            directOffset = viewModel.userSettingsController.directlyModifyTimestamps,
+                            offset = viewModel.lrcOffset,
+                            onSetOffset = { viewModel.lrcOffset = it },
+                            onSaveLyrics = {
+                                viewModel.saveLyricsToFile(
+                                    it,
+                                    song,
+                                    viewModel.source?.filePath?.replace(".nowplaying", ""),
+                                    context,
+                                    context.getString(R.string.generated_using)
+                                )
+                            },
+                            onEmbedLyrics = {
+                                viewModel.embedLyrics(
+                                    it,
+                                    viewModel.source?.filePath?.replace(".nowplaying", ""),
+                                    context,
+                                    song
+                                )
+                            },
+                            onCopyLyrics = {
+                                clipboardManager.setText(AnnotatedString(it))
 
-                            showToast(
-                                context,
-                                context.getString(R.string.lyrics_copied_to_clipboard),
-                            )
-                        },
-                        onLanguageSelected = { songId, language ->
-                            viewModel.fetchLyricsInLanguage(songId, language)
-                        },
-                        openUri = uriHandler::openUri,
-                        lyricsFetchState = viewModel.lyricsFetchState,
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        disableMarquee = viewModel.userSettingsController.disableMarquee,
-                        allowTryingAgain =
-                            viewModel.userSettingsController.selectedProvider != Providers.MUSIXMATCH,
-                        selectedProvider = viewModel.userSettingsController.selectedProvider,
-                        onExpandProvidersRequest = { expandedProviders = true },
+                                showToast(
+                                    context,
+                                    context.getString(R.string.lyrics_copied_to_clipboard),
+                                )
+                            },
+                            onLanguageSelected = { songId, language ->
+                                viewModel.fetchLyricsInLanguage(songId, language)
+                            },
+                            openUri = uriHandler::openUri,
+                            lyricsFetchState = viewModel.lyricsFetchState,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            disableMarquee = viewModel.userSettingsController.disableMarquee,
+                            allowTryingAgain = true,
+                            selectedProvider = viewModel.displayProvider,
+                            onExpandProvidersRequest = { expandedProviders = true },
+                        )
+                    }
+
+                    QueryScreen.AllResults -> AllProvidersContent(
+                        results = (viewModel.queryState as? QueryStatus.AllResults)?.results.orEmpty(),
+                        onSelect = viewModel::useAllProviderResult,
+                        onEdit = viewModel::editQuery,
+                        onRefresh = { viewModel.loadSongInfo(context, tryingAgain = true) },
                     )
 
-                    is QueryStatus.Failed -> FailedDialogue(
-                        onDismissRequest = { viewModel.queryState = QueryStatus.NotSubmitted },
-                        onOkRequest = { viewModel.queryState = QueryStatus.NotSubmitted },
-                        exception = queryState.exception
-                    )
+                    QueryScreen.Failed -> {
+                        val exception = (viewModel.queryState as? QueryStatus.Failed)?.exception
+                            ?: Exception("Unknown error")
+                        FailedDialogue(
+                            onDismissRequest = { viewModel.queryState = QueryStatus.NotSubmitted },
+                            onOkRequest = { viewModel.queryState = QueryStatus.NotSubmitted },
+                            exception = exception
+                        )
+                    }
 
-                    QueryStatus.NoConnection -> NoConnectionDialogue(
+                    QueryScreen.NoConnection -> NoConnectionDialogue(
                         onDismissRequest = { viewModel.queryState = QueryStatus.NotSubmitted },
                         onOkRequest = { viewModel.queryState = QueryStatus.NotSubmitted }
                     )
@@ -239,4 +260,8 @@ fun SharedTransitionScope.LyricsFetchScreen(
             }
         }
     }
+}
+
+private enum class QueryScreen {
+    NotSubmitted, Pending, Success, AllResults, Failed, NoConnection
 }

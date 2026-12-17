@@ -31,3 +31,28 @@
 -dontwarn org.openjsse.javax.net.ssl.SSLSocket
 -dontwarn org.openjsse.net.ssl.OpenJSSE
 -dontwarn org.slf4j.impl.StaticLoggerBinder
+
+# --- Release build keeps (added with the provider/All-providers changes) ---
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
+# kotlinx.serialization: keep @Serializable payload models and their generated serializers;
+# Ktor's ContentNegotiation resolves serializers at runtime from these types.
+-keep @kotlinx.serialization.Serializable class * { *; }
+-keep class **$$serializer { *; }
+-keepclassmembers class * {
+    *** Companion;
+    static **$* *;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class kotlinx.serialization.** { *; }
+# Parcelize / Parcelable
+-keepclassmembers class * implements android.os.Parcelable {
+    public static final ** CREATOR;
+}
+# Enum values()/valueOf() used by DataStore and serialization
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+# Keep app model + provider types referenced dynamically / across coroutines
+-keep class pl.lambada.songsync.domain.model.** { *; }
+-keep class pl.lambada.songsync.util.Providers { *; }

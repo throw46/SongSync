@@ -10,11 +10,20 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import pl.lambada.songsync.R
 import pl.lambada.songsync.data.remote.UpdateState
@@ -37,7 +46,14 @@ import pl.lambada.songsync.ui.screens.settings.components.SyncedLyricsSwitch
 import pl.lambada.songsync.ui.screens.settings.components.TranslationSection
 import pl.lambada.songsync.ui.screens.settings.components.TranslationSwitch
 import pl.lambada.songsync.ui.screens.settings.components.UpdateAvailableDialog
+import pl.lambada.songsync.ui.screens.settings.components.permissions.AllFilesAccess
+import pl.lambada.songsync.ui.screens.settings.components.permissions.NotificationPermission
+import pl.lambada.songsync.ui.screens.settings.components.permissions.PermissionItem
+import pl.lambada.songsync.ui.screens.settings.components.permissions.PostNotifications
 import pl.lambada.songsync.util.ext.getVersion
+import pl.lambada.songsync.util.hasAllFilesAccess
+import pl.lambada.songsync.util.hasNotificationListenerAccess
+import pl.lambada.songsync.util.hasPostNotificationsPermission
 
 /**
  * Composable function for AboutScreen component.
@@ -53,6 +69,28 @@ fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
     val version = context.getVersion()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    // Permission state is not observable, so recompute it whenever the user comes back from a
+    // system permission / settings screen.
+    var permissionRefresh by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) permissionRefresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val allFilesAccessGranted = remember(permissionRefresh) { context.hasAllFilesAccess() }
+    val notificationPermissionGranted = remember(permissionRefresh) {
+        context.hasPostNotificationsPermission()
+    }
+    val notificationListenerGranted = remember(permissionRefresh) {
+        context.hasNotificationListenerAccess()
+    }
+    var allFilesAccessClicked by remember { mutableStateOf(false) }
+    var notificationClicked by remember { mutableStateOf(false) }
+    var notificationListenerClicked by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -129,6 +167,67 @@ fun SettingsScreen(
                             userSettingsController.updateSdCardPath(
                                 newPath
                             )
+                        }
+                    )
+                }
+            }
+
+            item { SettingsHeadLabel(label = stringResource(R.string.permissions)) }
+            item {
+                PermissionItem(
+                    title = R.string.all_files_access,
+                    description = R.string.all_files_access_description,
+                    granted = allFilesAccessGranted,
+                    onClick = { allFilesAccessClicked = true }
+                )
+            }
+            if (allFilesAccessClicked) {
+                item {
+                    AllFilesAccess(
+                        onGranted = { allFilesAccessClicked = false },
+                        onDismiss = {
+                            allFilesAccessClicked = false
+                            permissionRefresh++
+                        }
+                    )
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                item {
+                    PermissionItem(
+                        title = R.string.show_notification_permission,
+                        description = R.string.show_notification_description,
+                        granted = notificationPermissionGranted,
+                        onClick = { notificationClicked = true }
+                    )
+                }
+                if (notificationClicked) {
+                    item {
+                        PostNotifications(
+                            onGranted = { notificationClicked = false },
+                            onDismiss = {
+                                notificationClicked = false
+                                permissionRefresh++
+                            }
+                        )
+                    }
+                }
+            }
+            item {
+                PermissionItem(
+                    title = R.string.notification_access,
+                    description = R.string.notification_access_description,
+                    granted = notificationListenerGranted,
+                    onClick = { notificationListenerClicked = true }
+                )
+            }
+            if (notificationListenerClicked) {
+                item {
+                    NotificationPermission(
+                        onGranted = { notificationListenerClicked = false },
+                        onDismiss = {
+                            notificationListenerClicked = false
+                            permissionRefresh++
                         }
                     )
                 }

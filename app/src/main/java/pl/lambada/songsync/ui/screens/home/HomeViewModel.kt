@@ -130,13 +130,18 @@ class HomeViewModel(
             val sortOrder = sortBy.name + " " + sortOrder.queryName
 
             val songs = mutableListOf<Song>()
-            val cursor = context.contentResolver.query(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                selection,
-                null,
-                sortOrder
-            )
+            val cursor = try {
+                context.contentResolver.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    null,
+                    sortOrder
+                )
+            } catch (e: SecurityException) {
+                // Storage access missing/revoked: Home shows the "grant access" banner instead.
+                null
+            }
 
             cursor?.use {
                 val titleColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -322,7 +327,12 @@ class HomeViewModel(
 
     fun batchDownloadLyrics(
         context: Context,
-        onProgressUpdate: (successCount: Int, noLyricsCount: Int, failedCount: Int) -> Unit,
+        onProgressUpdate: (
+            successCount: Int,
+            noLyricsCount: Int,
+            failedCount: Int,
+            skippedCount: Int
+        ) -> Unit,
         onDownloadComplete: () -> Unit,
         onRateLimitReached: () -> Unit
     ) = viewModelScope.launch {

@@ -13,6 +13,7 @@ fun DownloadCompleteDialog(
     successCount: Int,
     noLyricsCount: Int,
     failedCount: Int,
+    skippedCount: Int,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -25,6 +26,7 @@ fun DownloadCompleteDialog(
                 Text(text = stringResource(R.string.success, successCount))
                 Text(text = stringResource(R.string.no_lyrics, noLyricsCount))
                 Text(text = stringResource(R.string.failed, failedCount))
+                Text(text = stringResource(R.string.skipped, skippedCount))
             }
         },
         onDismissRequest = onDismiss,

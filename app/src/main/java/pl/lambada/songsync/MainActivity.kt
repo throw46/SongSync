@@ -1,11 +1,11 @@
 package pl.lambada.songsync
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -14,7 +14,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,13 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.ViewCompat
 import androidx.navigation.compose.rememberNavController
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import pl.lambada.songsync.data.UserSettingsController
 import pl.lambada.songsync.data.remote.lyrics_providers.LyricsProviderService
 import pl.lambada.songsync.ui.Navigator
 import pl.lambada.songsync.ui.components.dialogs.NoInternetDialog
 import pl.lambada.songsync.ui.theme.SongSyncTheme
+import pl.lambada.songsync.util.LyricsCache
 import pl.lambada.songsync.util.dataStore
 import java.io.File
 
@@ -40,7 +38,6 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private val lyricsProviderService = LyricsProviderService()
 
-    @SuppressLint("SuspiciousIndentation")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // fixes weird system bars background upon app loading
@@ -52,6 +49,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val dataStore = this.dataStore
+        LyricsCache.init(this)
         val userSettingsController = UserSettingsController(dataStore)
         checkOrCreateDownloadSubFolder()
         createNotificationChannel()
@@ -63,9 +61,11 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 context.cacheDir.deleteRecursively()
-                if (networkError == null) lyricsProviderService
-                    .refreshSpotifyToken()
-                    .onFailure { networkError = true }
+                // A real connectivity check, not the Spotify token endpoint: a Spotify outage, a failed
+                // TOTP/secret refresh or a blocked request used to show "no internet" on a working network.
+                if (networkError == null && !context.hasInternetConnection()) {
+                    networkError = true
+                }
             }
 
             SongSyncTheme(pureBlack = userSettingsController.pureBlack) {
@@ -73,12 +73,6 @@ class MainActivity : ComponentActivity() {
                     onConfirm = ::finishAndRemoveTask,
                     onIgnore = { networkError = false }
                 )
-
-                // check in case user revoked permissions later
-                if (userSettingsController.passedInit)
-                    CheckForPermissions(
-                        userSettingsController = userSettingsController
-                    )
 
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Navigator(
@@ -99,25 +93,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-@OptIn(ExperimentalPermissionsApi::class)
-private fun MainActivity.CheckForPermissions(
-    userSettingsController: UserSettingsController
-) {
-    if (Build.VERSION.SDK_INT > Build.VERSION_CODES.R) {
-        if (!Environment.isExternalStorageManager()) {
-            userSettingsController.updatePassedInit(false)
-        }
+private fun Context.hasInternetConnection(): Boolean {
+    val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return true
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val network = connectivityManager.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     } else {
-        val permissions = rememberMultiplePermissionsState(
-            permissions = listOf(
-                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            )
-        )
-        if (!permissions.allPermissionsGranted) {
-            userSettingsController.updatePassedInit(false)
-        }
+        @Suppress("DEPRECATION")
+        connectivityManager.activeNetworkInfo?.isConnected == true
     }
 }
 

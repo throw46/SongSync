@@ -1,5 +1,6 @@
 package pl.lambada.songsync.ui.screens.home.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -49,11 +51,19 @@ fun SongItem(
     disableMarquee: Boolean = true,
     showPath: Boolean,
 ) {
+    val context = LocalContext.current
+    // rememberAsyncImagePainter does not infer a decode size from the layout: without size(216) a
+    // full-resolution album art bitmap was decoded for every row (~56dp), causing scroll jank.
     val painter = rememberAsyncImagePainter(
-        ImageRequest.Builder(LocalContext.current).data(data = song.imgUri).apply {
-            placeholder(R.drawable.ic_song)
-            error(R.drawable.ic_song)
-        }.build(), imageLoader = LocalContext.current.imageLoader
+        remember(song.imgUri) {
+            ImageRequest.Builder(context).data(data = song.imgUri).apply {
+                size(216)
+                bitmapConfig(Bitmap.Config.RGB_565)
+                placeholder(R.drawable.ic_song)
+                error(R.drawable.ic_song)
+            }.build()
+        },
+        imageLoader = context.imageLoader
     )
     val songName = song.title ?: stringResource(id = R.string.unknown)
     val artists = song.artist ?: stringResource(id = R.string.unknown)

@@ -22,6 +22,7 @@ import pl.lambada.songsync.activities.quicksearch.viewmodel.QuickLyricsSearchVie
 import pl.lambada.songsync.data.UserSettingsController
 import pl.lambada.songsync.data.remote.lyrics_providers.LyricsProviderService
 import pl.lambada.songsync.ui.theme.SongSyncTheme
+import pl.lambada.songsync.util.LyricsCache
 import pl.lambada.songsync.util.dataStore
 
 class QuickLyricsSearchActivity : AppCompatActivity() {
@@ -32,6 +33,7 @@ class QuickLyricsSearchActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        LyricsCache.init(this)
         val userSettingsController = UserSettingsController(dataStore)
         val viewModel: QuickLyricsSearchViewModel by viewModels {
             QuickLyricsSearchViewModelFactory(userSettingsController, lyricsProviderService)

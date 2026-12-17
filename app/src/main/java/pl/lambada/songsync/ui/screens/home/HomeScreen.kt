@@ -27,6 +27,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +42,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.delay
@@ -57,8 +61,10 @@ import pl.lambada.songsync.ui.screens.home.components.HomeSearchBar
 import pl.lambada.songsync.ui.screens.home.components.HomeSearchThing
 import pl.lambada.songsync.ui.screens.home.components.SongItem
 import pl.lambada.songsync.ui.screens.home.components.SortDialog
+import pl.lambada.songsync.ui.screens.home.components.StorageAccessBanner
 import pl.lambada.songsync.util.ext.BackPressHandler
 import pl.lambada.songsync.util.ext.lowercaseWithLocale
+import pl.lambada.songsync.util.hasAllFilesAccess
 import pl.lambada.songsync.util.ui.SearchFABBoundsTransform
 
 /**
@@ -77,10 +83,31 @@ fun HomeScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var isBatchDownload by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var hasStorageAccess by remember { mutableStateOf(context.hasAllFilesAccess()) }
 
-    LaunchedEffect(viewModel.userSettingsController.sortBy to viewModel.userSettingsController.sortOrder) {
-        viewModel.cachedSongs = null
-        viewModel.updateAllSongs(context, viewModel.userSettingsController.sortBy, viewModel.userSettingsController.sortOrder)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasStorageAccess = context.hasAllFilesAccess()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(
+        viewModel.userSettingsController.sortBy to viewModel.userSettingsController.sortOrder,
+        hasStorageAccess
+    ) {
+        if (hasStorageAccess) {
+            viewModel.cachedSongs = null
+            viewModel.updateAllSongs(
+                context,
+                viewModel.userSettingsController.sortBy,
+                viewModel.userSettingsController.sortOrder
+            )
+        }
     }
 
     Scaffold(
@@ -137,7 +164,7 @@ fun HomeScreen(
         },
         bottomBar = { Spacer(Modifier.navigationBarsPadding()) } // fixing broken edge to edge here
     ) { paddingValues ->
-        Crossfade(viewModel.allSongs == null, label = "") { loading ->
+        Crossfade(viewModel.allSongs == null && hasStorageAccess, label = "") { loading ->
             if (loading)
                 LoadingScreen()
             else
@@ -148,6 +175,8 @@ fun HomeScreen(
                     scaffoldPadding = paddingValues,
                     isBatchDownload = isBatchDownload,
                     onBatchDownloadState = { onBatchDownload -> isBatchDownload = onBatchDownload },
+                    showStorageBanner = !hasStorageAccess,
+                    onOpenSettings = { navController.navigate(ScreenSettings) },
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope
                 )
@@ -178,6 +207,8 @@ fun HomeScreenLoaded(
     scaffoldPadding: PaddingValues,
     isBatchDownload: Boolean,
     onBatchDownloadState: (isBatchDownload: Boolean) -> Unit,
+    showStorageBanner: Boolean,
+    onOpenSettings: () -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
@@ -219,6 +250,12 @@ fun HomeScreenLoaded(
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = scaffoldPadding
         ) {
+            if (showStorageBanner) {
+                item {
+                    StorageAccessBanner(onOpenSettings = onOpenSettings)
+                }
+            }
+
             item {
                 Column(
                     modifier = Modifier.padding(

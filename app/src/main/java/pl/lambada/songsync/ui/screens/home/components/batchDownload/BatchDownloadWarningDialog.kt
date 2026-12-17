@@ -27,6 +27,8 @@ fun BatchDownloadWarningDialog(
     onDismiss: () -> Unit,
     embedLyrics: Boolean,
     onEmbedLyricsChangeRequest: (Boolean) -> Unit,
+    skipExistingLyrics: Boolean,
+    onSkipExistingLyricsChangeRequest: (Boolean) -> Unit,
 ) {
     AlertDialog(
         title = {
@@ -55,6 +57,26 @@ fun BatchDownloadWarningDialog(
                         bottom = 8.dp
                     )
                 ) { onEmbedLyricsChangeRequest(!embedLyrics) }
+                Spacer(modifier = Modifier.height(8.dp))
+                SwitchItem(
+                    label = stringResource(R.string.skip_existing_lyrics),
+                    selected = skipExistingLyrics,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50f))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    innerPaddingValues = PaddingValues(
+                        top = 8.dp,
+                        start = 18.dp,
+                        end = 10.dp,
+                        bottom = 8.dp
+                    )
+                ) { onSkipExistingLyricsChangeRequest(!skipExistingLyrics) }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.skip_existing_lyrics_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         onDismissRequest = onDismiss,

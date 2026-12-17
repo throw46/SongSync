@@ -22,7 +22,9 @@ data class QQMusicSongInfo(
     val title: String,
     val singer: List<QQMusicSinger>,
     val album: QQMusicAlbum,
-    val id: Long
+    val id: Long,
+    val mid: String? = null,
+    val interval: Int? = null
 )
 
 @Serializable

@@ -1,4 +1,4 @@
-package pl.lambada.songsync.ui.screens.init.components
+package pl.lambada.songsync.ui.screens.settings.components.permissions
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable

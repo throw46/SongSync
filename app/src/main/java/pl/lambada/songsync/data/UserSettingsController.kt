@@ -17,12 +17,13 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
     var embedLyricsIntoFiles by mutableStateOf(dataStore.get(embedKey, false))
         private set
 
-    var passedInit by mutableStateOf(dataStore.get(passedInitKey, false))
+    var skipExistingLyrics by mutableStateOf(dataStore.get(skipExistingLyricsKey, true))
         private set
 
     var selectedProvider by mutableStateOf(
         Providers.entries
-            .find { it.displayName == dataStore.get(selectedProviderKey, Providers.SPOTIFY.displayName) }!!
+            .find { it.displayName == dataStore.get(selectedProviderKey, Providers.SPOTIFY.displayName) }
+            ?: Providers.SPOTIFY
     )
         private set
 
@@ -78,9 +79,9 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
         embedLyricsIntoFiles = to
     }
 
-    fun updatePassedInit(to: Boolean) {
-        dataStore.set(passedInitKey, to)
-        passedInit = to
+    fun updateSkipExistingLyrics(to: Boolean) {
+        dataStore.set(skipExistingLyricsKey, to)
+        skipExistingLyrics = to
     }
 
     fun updateSelectedProviders(to: Providers) {
@@ -155,7 +156,7 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
 }
 
 private val embedKey = booleanPreferencesKey("embed_lyrics")
-private val passedInitKey = booleanPreferencesKey("passed_init")
+private val skipExistingLyricsKey = booleanPreferencesKey("skip_existing_lyrics")
 private val selectedProviderKey = stringPreferencesKey("provider")
 private val blacklistedFoldersKey = stringPreferencesKey("blacklist")
 private val hideLyricsKey = booleanPreferencesKey("hide_lyrics")

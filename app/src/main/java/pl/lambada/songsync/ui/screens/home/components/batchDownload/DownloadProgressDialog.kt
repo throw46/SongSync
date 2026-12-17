@@ -18,6 +18,7 @@ fun DownloadProgressDialog(
     successCount: Int,
     noLyricsCount: Int,
     failedCount: Int,
+    skippedCount: Int,
     onCancel: () -> Unit,
     disableMarquee: Boolean,
 ) {
@@ -38,7 +39,11 @@ fun DownloadProgressDialog(
                 Text(text = stringResource(R.string.progress, count, total, percentage))
                 Text(
                     text = stringResource(
-                        R.string.success_failed, successCount, noLyricsCount, failedCount
+                        R.string.success_failed_skipped,
+                        successCount,
+                        noLyricsCount,
+                        failedCount,
+                        skippedCount
                     )
                 )
                 Text(text = stringResource(R.string.please_do_not_close_the_app_this_may_take_a_while))

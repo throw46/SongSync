@@ -26,17 +26,19 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
     var successCount by rememberSaveable { mutableIntStateOf(0) }
     var noLyricsCount by rememberSaveable { mutableIntStateOf(0) }
     var failedCount by rememberSaveable { mutableIntStateOf(0) }
-    val count = successCount + failedCount + noLyricsCount
+    var skippedCount by rememberSaveable { mutableIntStateOf(0) }
+    val count = successCount + failedCount + noLyricsCount + skippedCount
     val total = songs.size
     val context = LocalContext.current
     val startBatchDownload = remember {
         {
             viewModel.batchDownloadLyrics(
                 context,
-                onProgressUpdate = { newSuccessCount, newNoLyricsCount, newFailedCount ->
+                onProgressUpdate = { newSuccessCount, newNoLyricsCount, newFailedCount, newSkippedCount ->
                     successCount = newSuccessCount
                     noLyricsCount = newNoLyricsCount
                     failedCount = newFailedCount
+                    skippedCount = newSkippedCount
                 },
                 onDownloadComplete = { uiState = UiState.Done },
                 onRateLimitReached = { uiState = UiState.RateLimited }
@@ -59,6 +61,8 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
             onDismiss = { uiState = UiState.Cancelled },
             embedLyrics = viewModel.userSettingsController.embedLyricsIntoFiles,
             onEmbedLyricsChangeRequest = viewModel.userSettingsController::updateEmbedLyrics,
+            skipExistingLyrics = viewModel.userSettingsController.skipExistingLyrics,
+            onSkipExistingLyricsChangeRequest = viewModel.userSettingsController::updateSkipExistingLyrics,
         )
 
         UiState.LegacyPrompt -> LegacyPromptDialog(
@@ -81,6 +85,7 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
                 successCount = successCount,
                 noLyricsCount = noLyricsCount,
                 failedCount = failedCount,
+                skippedCount = skippedCount,
                 onCancel = { uiState = UiState.Cancelled },
                 disableMarquee = viewModel.userSettingsController.disableMarquee
             )
@@ -90,6 +95,7 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
             successCount = successCount,
             noLyricsCount = noLyricsCount,
             failedCount = failedCount,
+            skippedCount = skippedCount,
             onDismiss = { uiState = UiState.Cancelled }
         )
 

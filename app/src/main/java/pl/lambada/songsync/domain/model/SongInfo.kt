@@ -2,6 +2,7 @@ package pl.lambada.songsync.domain.model
 
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
+import kotlinx.serialization.Serializable
 
 /**
  * Data class for storing song information.
@@ -22,6 +23,7 @@ import kotlinx.parcelize.Parcelize
  * @param unsyncedLyrics The unsynced lyrics (Musixmatch-only).
  */
 @Suppress("SpellCheckingInspection")
+@Serializable
 @Parcelize
 data class SongInfo(
     var songName: String?,
@@ -32,6 +34,10 @@ data class SongInfo(
     var qqPayload: String? = null, // QQMusic-only
     var neteaseID: Long? = null, // Netease-only
     var appleID: Long? = null, // Apple-only
+    var durationMs: Long? = null, // Track length from the search result, used to disambiguate lyrics matches
+    var qqSongMid: String? = null, // QQMusic-only
+    var kugouHash: String? = null, // Kugou-only
+    var kugouAlbumAudioId: Long? = null, // Kugou-only
     var musixmatchID: Long? = null, // Musixmatch-only
     var hasSyncedLyrics: Boolean? = null, // Musixmatch-only
     var hasUnsyncedLyrics: Boolean? = null, // Musixmatch-only

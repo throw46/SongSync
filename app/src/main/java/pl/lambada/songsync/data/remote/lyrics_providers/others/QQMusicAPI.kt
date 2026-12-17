@@ -3,31 +3,32 @@ package pl.lambada.songsync.data.remote.lyrics_providers.others
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
-import pl.lambada.songsync.data.remote.PaxMusicHelper
+import kotlinx.serialization.Serializable
 import pl.lambada.songsync.domain.model.SongInfo
-import pl.lambada.songsync.domain.model.lyrics_providers.others.PaxQQPayload
 import pl.lambada.songsync.domain.model.lyrics_providers.others.QQMusicSearchResponse
 import pl.lambada.songsync.util.EmptyQueryException
 import pl.lambada.songsync.util.networking.Ktor.client
 import pl.lambada.songsync.util.networking.Ktor.json
 
+/**
+ * QQ Music: public song search plus its own `fcg_query_lyric_new.fcg` lyric endpoint (keyless, `nobase64=1`
+ * returns plain LRC). The previous Paxsenix third-party proxy is no longer used.
+ */
 class QQMusicAPI {
-    private val baseURL = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
-    private val lyricsURL = "https://paxsenix.alwaysdata.net/getQQLyrics.php"
+    private val searchURL = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
+    private val lyricsURL = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"
 
     private val reqHeaders = mapOf(
-        "Content-Type" to "application/json",
-        "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+        "Referer" to "https://y.qq.com/",
+        "Accept" to "application/json"
     )
 
-    private val reqParams = mapOf(
-        "format" to "json",
-        "inCharset" to "utf8",
-        "outCharset" to "utf8",
-        "platform" to "yqq.json"
+    @Serializable
+    private data class QQMusicLyricResponse(
+        val retcode: Int = -1,
+        val lyric: String? = null,
+        val trans: String? = null
     )
 
     /**
@@ -36,62 +37,76 @@ class QQMusicAPI {
      * @return Search result as a SongInfo object.
      */
     suspend fun getSongInfo(query: SongInfo, offset: Int = 0): SongInfo? {
-        val search = "${query.songName} ${query.artistName}"
+        val search = "${query.songName.orEmpty()} ${query.artistName.orEmpty()}".trim()
+        if (search.isBlank()) throw EmptyQueryException()
 
-        if (search.isBlank())
-            throw EmptyQueryException()
-
-        val response = client.get(baseURL) {
-            reqHeaders.forEach {
-                header(it.key, it.value)
-            }
-            reqParams.forEach {
-                parameter(it.key, it.value)
-            }
+        val response = client.get(searchURL) {
+            reqHeaders.forEach { header(it.key, it.value) }
+            parameter("format", "json")
+            parameter("inCharset", "utf8")
+            parameter("outCharset", "utf8")
+            parameter("platform", "yqq.json")
             parameter("new_json", 1)
             parameter("w", search)
         }
+        if (response.status.value !in 200..299) return null
+
         val responseBody = response.bodyAsText(Charsets.UTF_8)
-
-        if (response.status.value !in 200..299)
-            return null
-
-        val result = json.decodeFromString<QQMusicSearchResponse>(responseBody)
-
-        val song = try {
-            result.data.song.list[offset]
-        } catch (e: IndexOutOfBoundsException) {
-            return null
-        }
+        val result = runCatching { json.decodeFromString<QQMusicSearchResponse>(responseBody) }.getOrNull()
+            ?: return null
+        val song = result.data.song.list.getOrNull(offset) ?: return null
 
         val artists = song.singer.joinToString(", ") { it.name }
 
         return SongInfo(
             songName = song.title,
             artistName = artists,
-            qqPayload = json.encodeToString(
-                PaxQQPayload.serializer(),
-                PaxQQPayload(
-                    artist = song.singer.map { it.name },
-                    album = song.album.name,
-                    id = song.id,
-                    title = song.title
-                )
-            )
+            qqSongMid = song.mid,
+            durationMs = song.interval?.let { it * 1000L }
         )
     }
 
     /**
-     * Searches for synced lyrics using the song name and artist name.
-     * @param payload The payload generated from search results.
-     * @return The synced lyrics as a string.
+     * Fetches the line-synced LRC for [songMid] straight from QQ Music. Returns null when QQ has no timed
+     * lyrics for the track.
      */
-    suspend fun getSyncedLyrics(payload: String, multiPersonWordByWord: Boolean = false): String? {
-        val response = client.post(lyricsURL) {
-            setBody(payload)
-        }
-        val responseBody = response.bodyAsText(Charsets.UTF_8)
+    suspend fun getSyncedLyrics(songMid: String?, multiPersonWordByWord: Boolean = false): String? {
+        if (songMid.isNullOrBlank()) return null
 
-        return PaxMusicHelper().formatWordByWordLyrics(responseBody, multiPersonWordByWord)
+        val response = client.get(lyricsURL) {
+            reqHeaders.forEach { header(it.key, it.value) }
+            parameter("songmid", songMid)
+            parameter("format", "json")
+            parameter("nobase64", 1)
+            parameter("g_tk", 5381)
+            parameter("loginUin", 0)
+            parameter("hostUin", 0)
+            parameter("inCharset", "utf8")
+            parameter("outCharset", "utf-8")
+            parameter("platform", "yqq.json")
+            parameter("needNewCode", 0)
+        }
+        if (response.status.value !in 200..299) return null
+
+        val responseBody = response.bodyAsText(Charsets.UTF_8)
+        val result = runCatching { json.decodeFromString<QQMusicLyricResponse>(responseBody) }.getOrNull()
+            ?: return null
+        if (result.retcode != 0) return null
+
+        val lyric = decodeHtmlEntities(result.lyric.orEmpty()).trim()
+        return lyric.takeIf { it.isNotBlank() }
+    }
+
+    /** QQ returns some lyrics HTML-escaped (`&apos;` etc.). */
+    private fun decodeHtmlEntities(value: String): String {
+        if (!value.contains('&')) return value
+        return value
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&quot;", "\"")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
     }
 }

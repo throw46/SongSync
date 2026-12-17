@@ -1,5 +1,6 @@
 package pl.lambada.songsync.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.CombinedModifier
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,12 +61,16 @@ fun SharedTransitionScope.SongCard(
         Row(modifier = Modifier.height(72.dp)) {
             if (coverUrl != null) {
                 val painter = rememberAsyncImagePainter(
-                    ImageRequest.Builder(LocalContext.current).data(data = coverUrl)
-                        .apply {
-                            placeholder(R.drawable.ic_song)
-                            error(R.drawable.ic_song)
-                        }.build(),
-                    imageLoader = LocalContext.current.imageLoader
+                    remember(coverUrl) {
+                        ImageRequest.Builder(context).data(data = coverUrl)
+                            .apply {
+                                size(216)
+                                bitmapConfig(Bitmap.Config.RGB_565)
+                                placeholder(R.drawable.ic_song)
+                                error(R.drawable.ic_song)
+                            }.build()
+                    },
+                    imageLoader = context.imageLoader
                 )
                 Image(
                     painter = painter,

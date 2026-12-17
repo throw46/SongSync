@@ -7,13 +7,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import pl.lambada.songsync.R
 import pl.lambada.songsync.data.UserSettingsController
 import pl.lambada.songsync.data.remote.lyrics_providers.LyricsProviderService
+import pl.lambada.songsync.domain.model.ProviderLyricsResult
 import pl.lambada.songsync.domain.model.SongInfo
 import pl.lambada.songsync.ui.LocalSong
+import pl.lambada.songsync.util.Providers
 import pl.lambada.songsync.util.embedLyricsInFile
 import pl.lambada.songsync.util.ext.getVersion
 import pl.lambada.songsync.util.generateLrcContent
@@ -34,7 +38,7 @@ class LyricsFetchViewModel(
     var querySongName by mutableStateOf(source?.songName ?: "")
     var queryArtistName by mutableStateOf(source?.artists ?: "")
 
-    // queryStatus: "Not submitted", "Pending", "Success", "Failed" - used to show different UI
+    // queryStatus: "Not submitted", "Pending", "Success", "Failed", "AllResults" - used to show different UI
     var queryState by mutableStateOf(
         if (source == null) QueryStatus.NotSubmitted else QueryStatus.Pending
     )
@@ -43,34 +47,43 @@ class LyricsFetchViewModel(
 
     var lyricsFetchState by mutableStateOf<LyricsFetchState>(LyricsFetchState.NotSubmitted)
 
-    private suspend fun getSyncedLyrics(title: String, artist: String): String? =
-        lyricsProviderService.getSyncedLyrics(
-            title,
-            artist,
-            userSettingsController.selectedProvider,
-            userSettingsController.includeTranslation,
-            userSettingsController.includeRomanization,
-            userSettingsController.multiPersonWordByWord,
-            userSettingsController.unsyncedFallbackMusixmatch
-        )
+    /** Provider whose lyrics are currently displayed; differs from selectedProvider after picking in All mode. */
+    var activeProvider by mutableStateOf<Providers?>(null)
+        private set
+
+    val displayProvider: Providers
+        get() = activeProvider ?: userSettingsController.selectedProvider
+
+    private var allSearchJob: Job? = null
 
     fun loadSongInfo(context: Context, tryingAgain: Boolean = false) {
+        if (userSettingsController.selectedProvider == Providers.ALL) {
+            loadAllProviderResults(forceRefresh = tryingAgain)
+            return
+        }
+        allSearchJob?.cancel()
+        allSearchJob = null
+        activeProvider = null
+
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 queryState = QueryStatus.Pending
                 lyricsFetchState = LyricsFetchState.NotSubmitted
                 queryOffset = if (tryingAgain) queryOffset + 1 else 0
 
-                val result = lyricsProviderService
-                    .getSongInfo(
-                        query = SongInfo(querySongName, queryArtistName),
-                        offset = queryOffset,
-                        provider = userSettingsController.selectedProvider
-                    )
-                    ?: error("Error fetching lyrics for the song.")
+                val resolved = lyricsProviderService.resolveLyrics(
+                    query = SongInfo(querySongName, queryArtistName),
+                    preferred = userSettingsController.selectedProvider,
+                    offset = queryOffset,
+                    includeTranslation = userSettingsController.includeTranslation,
+                    includeRomanization = userSettingsController.includeRomanization,
+                    multiPersonWordByWord = userSettingsController.multiPersonWordByWord
+                ) ?: error("Error fetching lyrics for the song.")
 
-                queryState = QueryStatus.Success(result)
-                loadLyrics(result.songName!!, result.artistName!!)
+                // Header shows who actually supplied the lyrics (may be a fallback provider).
+                activeProvider = resolved.provider
+                queryState = QueryStatus.Success(resolved.songInfo)
+                lyricsFetchState = LyricsFetchState.Success(resolved.lyrics)
             } catch (e: Exception) {
                 queryState = when (e) {
                     is UnknownHostException -> QueryStatus.NoConnection
@@ -78,6 +91,64 @@ class LyricsFetchViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * "All providers" mode: puts every source in a pending row and streams results in as each provider
+     * finishes searching + fetching its lyrics.
+     */
+    private fun loadAllProviderResults(forceRefresh: Boolean = false) {
+        allSearchJob?.cancel()
+        lyricsFetchState = LyricsFetchState.NotSubmitted
+        queryOffset = 0
+        activeProvider = null
+
+        val providers = Providers.entries.filter { it != Providers.ALL }
+        queryState = QueryStatus.AllResults(providers.map { ProviderLyricsResult(it, pending = true) })
+
+        val query = SongInfo(querySongName, queryArtistName)
+        allSearchJob = viewModelScope.launch {
+            try {
+                lyricsProviderService.searchAllProviders(
+                    query = query,
+                    includeTranslationNetEase = userSettingsController.includeTranslation,
+                    includeRomanizationNetEase = userSettingsController.includeRomanization,
+                    multiPersonWordByWord = userSettingsController.multiPersonWordByWord,
+                    forceRefresh = forceRefresh,
+                ).collect { result ->
+                    val current = (queryState as? QueryStatus.AllResults)?.results ?: return@collect
+                    val updated = current.map { if (it.provider == result.provider) result else it }
+                    queryState = QueryStatus.AllResults(updated)
+                }
+            } catch (e: UnknownHostException) {
+                queryState = QueryStatus.NoConnection
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                queryState = QueryStatus.Failed(e)
+            }
+        }
+    }
+
+    /** Uses the lyrics already fetched for [result] and opens the normal preview/save/embed UI. */
+    fun useAllProviderResult(result: ProviderLyricsResult) {
+        val song = result.songInfo ?: return
+        val lyrics = result.lyrics?.takeIf { it.isNotBlank() } ?: return
+        allSearchJob?.cancel()
+        allSearchJob = null
+        activeProvider = result.provider
+        queryState = QueryStatus.Success(song)
+        lyricsFetchState = LyricsFetchState.Success(lyrics)
+    }
+
+    /** Back to the query form from any result state, cancelling an in-flight All-providers search. */
+    fun editQuery() {
+        allSearchJob?.cancel()
+        allSearchJob = null
+        activeProvider = null
+        lrcOffset = 0
+        lyricsFetchState = LyricsFetchState.NotSubmitted
+        queryState = QueryStatus.NotSubmitted
     }
 
     fun saveLyricsToFile(
@@ -105,23 +176,6 @@ class LyricsFetchViewModel(
         showToast(context, R.string.file_saved_to, file.absolutePath)
     }
 
-    private fun loadLyrics(title: String, artist: String) {
-        viewModelScope.launch {
-            lyricsFetchState = LyricsFetchState.Pending
-
-            try {
-                val lyrics = getSyncedLyrics(
-                    title,
-                    artist
-                ) ?: throw NullPointerException("Lyrics result is null")
-
-                lyricsFetchState = LyricsFetchState.Success(lyrics)
-            } catch (e: Exception) {
-                lyricsFetchState = LyricsFetchState.Failed(e)
-            }
-        }
-    }
-
     fun embedLyrics(
         lyrics: String,
         filePath: String?,
@@ -145,15 +199,15 @@ class LyricsFetchViewModel(
 
     fun fetchLyricsInLanguage(songId: Long?, language: String) {
         if (songId == null) return
-        
+
         viewModelScope.launch(Dispatchers.IO) {
             lyricsFetchState = LyricsFetchState.Pending
-            
+
             try {
                 val lyrics = lyricsProviderService.getLyricsInLanguage(songId, language)
                 if (lyrics != null) {
                     lyricsFetchState = LyricsFetchState.Success(lyrics)
-                    
+
                     // Update the currentLanguage in the song info
                     if (queryState is QueryStatus.Success) {
                         val currentSong = (queryState as QueryStatus.Success).song
@@ -190,5 +244,6 @@ sealed interface QueryStatus {
     data object Pending : QueryStatus
     data class Success(val song: SongInfo) : QueryStatus
     data class Failed(val exception: Exception) : QueryStatus
+    data class AllResults(val results: List<ProviderLyricsResult>) : QueryStatus
     data object NoConnection : QueryStatus
 }
