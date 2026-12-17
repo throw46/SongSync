@@ -37,8 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +59,8 @@ import pl.lambada.songsync.util.ext.repeatingClickable
 @Composable
 fun LyricsSuccessContent(
     lyrics: String,
+    previewLyrics: String = lyrics,
+    audioFilePath: String? = null,
     offset: Int,
     onSetOffset: (Int) -> Unit,
     onSaveLyrics: () -> Unit,
@@ -67,6 +71,16 @@ fun LyricsSuccessContent(
     currentLanguage: String? = null,
     originalLanguage: String? = null
 ) {
+    var previewOpen by remember { mutableStateOf(false) }
+    if (previewOpen) {
+        LyricsPreviewDialog(
+            lyrics = previewLyrics,
+            offset = offset,
+            onSetOffset = onSetOffset,
+            audioFilePath = audioFilePath,
+            onDismiss = { previewOpen = false }
+        )
+    }
     Column {
         if (availableLanguages.isNotEmpty()) {
             LanguageSelector(
@@ -130,6 +144,15 @@ fun LyricsSuccessContent(
                     modifier = Modifier.size(20.dp)
                 )
             }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        OutlinedButton(
+            onClick = { previewOpen = true },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(text = stringResource(R.string.preview_lyrics))
         }
 
         Spacer(modifier = Modifier.height(6.dp))

@@ -203,6 +203,7 @@ suspend fun downloadLyrics(
     ) -> Unit,
     onDownloadComplete: () -> Unit,
     onRateLimitReached: () -> Unit,
+    onFailedSong: (Song) -> Unit = {},
 ) {
     var successCount = 0
     var noLyricsCount = 0
@@ -230,6 +231,7 @@ suspend fun downloadLyrics(
                 onFailedSongInfoResponse = {
                     failedCount++
                     consecutiveNotFound++
+                    onFailedSong(song)
                     if (consecutiveNotFound >= 5) onRateLimitReached()
                 },
                 onSuccessfulSongInfoResponse = { consecutiveNotFound = 0 },
@@ -239,6 +241,7 @@ suspend fun downloadLyrics(
                     else {
                         failedCount++
                         consecutiveNotFound++
+                        onFailedSong(song)
                     }
                 },
                 onLyricsSaved = { successCount++ }
@@ -257,8 +260,17 @@ suspend fun downloadLyrics(
  * embedded tags when [embedded] is true, otherwise a sibling `.lrc` file.
  * Any read error returns false (the song is processed normally).
  */
-private fun hasExistingLyrics(context: Context, song: Song, embedded: Boolean): Boolean {
+fun hasExistingLyrics(context: Context, song: Song, embedded: Boolean): Boolean {
     val filePath = song.filePath ?: return false
+    return hasLyricsForSong(context, filePath, embedded)
+}
+
+/**
+ * Single source of truth for whether [filePath] already has lyrics at the destination batch mode
+ * uses: embedded `LYRICS` tags when [embedded] is true, otherwise a non-empty sibling `.lrc` file.
+ * Any read error returns false so callers treat the song as missing lyrics.
+ */
+fun hasLyricsForSong(context: Context, filePath: String, embedded: Boolean): Boolean {
     return try {
         if (embedded) {
             hasEmbeddedLyrics(context, filePath)
@@ -266,7 +278,7 @@ private fun hasExistingLyrics(context: Context, song: Song, embedded: Boolean): 
             filePath.toLrcFile()?.let { it.exists() && it.length() > 0 } == true
         }
     } catch (e: Exception) {
-        Log.e("LyricsUtils", "Error checking existing lyrics for ${song.filePath}: ${e.message}")
+        Log.e("LyricsUtils", "Error checking lyrics for $filePath: ${e.message}")
         false
     }
 }
@@ -325,52 +337,56 @@ private suspend fun downloadLyricsForSong(
                     onFailedLyricsResponse(e)
                 }
                 .onSuccess {
-                    val lrcContent = formatLyrics(
-                        songInfo,
-                        it,
-                        context,
-                        viewModel.userSettingsController.directlyModifyTimestamps
-                    )
-
-                    val embed = viewModel.userSettingsController.embedLyricsIntoFiles
-                    val mode = if (embed) LyricsBackupMode.EMBEDDED else LyricsBackupMode.LRC
-                    val songPath = song.filePath ?: throw NullPointerException("File path is null")
-                    val backupId = if (viewModel.userSettingsController.backupLyricsBeforeOverwrite) {
-                        LyricsBackupManager.prepareForSave(
-                            context = context,
-                            batchId = batchId,
-                            songPath = songPath,
-                            songTitle = song.title,
-                            artist = song.artist,
-                            mode = mode,
-                            writtenContent = lrcContent,
-                        )
-                    } else null
-
                     try {
-                        if (embed) {
-                            val embedded = embedLyricsInFile(context, songPath, lrcContent)
-                            if (!embedded) throw IllegalStateException("Failed to embed lyrics")
-                        } else {
-                            writeLyricsToFile(
-                                song.filePath.toLrcFile(),
-                                lrcContent,
-                                context,
-                                song,
-                                viewModel.userSettingsController.sdCardPath
+                        val lrcContent = formatLyrics(
+                            songInfo,
+                            it,
+                            context,
+                            viewModel.userSettingsController.directlyModifyTimestamps
+                        )
+
+                        val embed = viewModel.userSettingsController.embedLyricsIntoFiles
+                        val mode = if (embed) LyricsBackupMode.EMBEDDED else LyricsBackupMode.LRC
+                        val songPath = song.filePath ?: throw NullPointerException("File path is null")
+                        val backupId = if (viewModel.userSettingsController.backupLyricsBeforeOverwrite) {
+                            LyricsBackupManager.prepareForSave(
+                                context = context,
+                                batchId = batchId,
+                                songPath = songPath,
+                                songTitle = song.title,
+                                artist = song.artist,
+                                mode = mode,
+                                writtenContent = lrcContent,
                             )
+                        } else null
+
+                        try {
+                            if (embed) {
+                                val embedded = embedLyricsInFile(context, songPath, lrcContent)
+                                if (!embedded) throw IllegalStateException("Failed to embed lyrics")
+                            } else {
+                                writeLyricsToFile(
+                                    song.filePath.toLrcFile(),
+                                    lrcContent,
+                                    context,
+                                    song,
+                                    viewModel.userSettingsController.sdCardPath
+                                )
+                            }
+                            backupId?.let { LyricsBackupStore.commit(context, it) }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            backupId?.let { LyricsBackupStore.discard(context, it) }
+                            throw e
+                        } catch (e: Throwable) {
+                            backupId?.let { LyricsBackupStore.discard(context, it) }
+                            throw e
                         }
-                        backupId?.let { LyricsBackupStore.commit(context, it) }
+                        onLyricsSaved()
                     } catch (e: kotlinx.coroutines.CancellationException) {
-                        backupId?.let { LyricsBackupStore.discard(context, it) }
                         throw e
                     } catch (e: Throwable) {
-                        backupId?.let { LyricsBackupStore.discard(context, it) }
                         onFailedLyricsResponse(e)
-                        return@onSuccess
                     }
-
-                    onLyricsSaved()
                 }
         }
 }

@@ -48,6 +48,7 @@ fun SharedTransitionScope.SuccessContent(
     allowTryingAgain: Boolean,
     selectedProvider: Providers,
     onExpandProvidersRequest: () -> Unit,
+    audioFilePath: String? = null,
 ) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Spacer(modifier = Modifier.height(10.dp))
     CloudProviderTitle(
@@ -103,6 +104,8 @@ fun SharedTransitionScope.SuccessContent(
                             it
                         }
                     },
+                    previewLyrics = applyOffsetToLyrics(it.lyrics, offset),
+                    audioFilePath = audioFilePath,
                     offset = offset,
                     onSetOffset = onSetOffset,
                     onSaveLyrics = { onSaveLyrics(it.lyrics) },

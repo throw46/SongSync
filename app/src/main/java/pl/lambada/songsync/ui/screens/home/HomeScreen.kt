@@ -90,6 +90,10 @@ fun HomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasStorageAccess = context.hasAllFilesAccess()
+                if (hasStorageAccess && viewModel.allSongs != null) {
+                    // Refresh after coming back from single-song save/embed or settings.
+                    viewModel.refreshLyricsStatus(context)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -107,6 +111,16 @@ fun HomeScreen(
                 viewModel.userSettingsController.sortBy,
                 viewModel.userSettingsController.sortOrder
             )
+        }
+    }
+
+    LaunchedEffect(
+        viewModel.allSongs,
+        viewModel.userSettingsController.embedLyricsIntoFiles,
+        hasStorageAccess
+    ) {
+        if (hasStorageAccess && viewModel.allSongs != null) {
+            viewModel.refreshLyricsStatus(context)
         }
     }
 
@@ -138,6 +152,7 @@ fun HomeScreen(
                     selectedProvider = viewModel.userSettingsController.selectedProvider,
                     onSelectAllSongsRequest = viewModel::selectAllDisplayingSongs,
                     onInvertSongSelectionRequest = viewModel::invertSongSelection,
+                    onSelectMissingSongsRequest = { viewModel.selectMissingLyricsSongs(context) },
                     cachedSize = cachedSize
                 )
             }
@@ -313,7 +328,7 @@ fun HomeScreenLoaded(
                             folders = viewModel.getSongFolders(context),
                             blacklistedFolders = viewModel.userSettingsController.blacklistedFolders,
                             onDismiss = { viewModel.showFilters = false },
-                            onFilterChange = { viewModel.filterSongs() },
+                            onFilterChange = { viewModel.filterSongs(context) },
                             onHideLyricsChange = viewModel::onHideLyricsChange,
                             onToggleFolderBlacklist = viewModel::onToggleFolderBlacklist
                         )
@@ -351,7 +366,8 @@ fun HomeScreenLoaded(
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
                         disableMarquee = viewModel.userSettingsController.disableMarquee,
-                        showPath = viewModel.userSettingsController.showPath
+                        showPath = viewModel.userSettingsController.showPath,
+                        hasLyrics = viewModel.songHasLyrics[viewModel.playingSongFilePath]
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     HorizontalDivider()
@@ -384,7 +400,8 @@ fun HomeScreenLoaded(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     disableMarquee = viewModel.userSettingsController.disableMarquee,
-                    showPath = viewModel.userSettingsController.showPath
+                    showPath = viewModel.userSettingsController.showPath,
+                    hasLyrics = song.filePath?.let { viewModel.songHasLyrics[it] }
                 )
             }
 

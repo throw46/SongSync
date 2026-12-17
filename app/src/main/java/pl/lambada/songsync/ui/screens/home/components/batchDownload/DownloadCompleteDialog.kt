@@ -15,6 +15,8 @@ fun DownloadCompleteDialog(
     noLyricsCount: Int,
     failedCount: Int,
     skippedCount: Int,
+    failedSongCount: Int = 0,
+    onRetryFailed: () -> Unit = {},
     canUndo: Boolean = false,
     onUndo: () -> Unit = {},
     onDismiss: () -> Unit
@@ -38,10 +40,21 @@ fun DownloadCompleteDialog(
                 Text(text = stringResource(id = R.string.ok))
             }
         },
-        dismissButton = if (canUndo) {
+        dismissButton = if (canUndo || failedSongCount > 0) {
             {
-                OutlinedButton(onClick = onUndo) {
-                    Text(text = stringResource(id = R.string.undo_batch))
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = androidx.compose.ui.Alignment.End
+                ) {
+                    if (failedSongCount > 0) {
+                        OutlinedButton(onClick = onRetryFailed) {
+                            Text(text = stringResource(id = R.string.retry_failed_songs, failedSongCount))
+                        }
+                    }
+                    if (canUndo) {
+                        OutlinedButton(onClick = onUndo) {
+                            Text(text = stringResource(id = R.string.undo_batch))
+                        }
+                    }
                 }
             }
         } else null

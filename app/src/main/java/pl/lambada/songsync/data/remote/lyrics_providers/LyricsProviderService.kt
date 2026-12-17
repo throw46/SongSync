@@ -1,5 +1,6 @@
 package pl.lambada.songsync.data.remote.lyrics_providers
 
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import pl.lambada.songsync.util.EmptyQueryException
 import pl.lambada.songsync.util.InternalErrorException
 import pl.lambada.songsync.util.LyricsCache
 import pl.lambada.songsync.util.NoTrackFoundException
+import pl.lambada.songsync.util.ProviderHealthRegistry
 import pl.lambada.songsync.util.Providers
 import java.io.FileNotFoundException
 import java.net.UnknownHostException
@@ -70,7 +72,30 @@ class LyricsProviderService {
                     best?.songInfo ?: throw NoTrackFoundException()
                 }
 
-                else -> searchProvider(provider, query, offset)
+                else -> {
+                    if (ProviderHealthRegistry.isCoolingDown(provider)) throw NoTrackFoundException()
+                    val started = SystemClock.elapsedRealtime()
+                    try {
+                        val song = searchProvider(provider, query, offset)
+                        val elapsed = SystemClock.elapsedRealtime() - started
+                        if (song == null) {
+                            ProviderHealthRegistry.recordNotFound(provider, elapsed)
+                            throw NoTrackFoundException()
+                        }
+                        ProviderHealthRegistry.recordSuccess(provider, elapsed)
+                        song
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: NoTrackFoundException) {
+                        throw e
+                    } catch (e: UnknownHostException) {
+                        ProviderHealthRegistry.recordFailure(provider, e, SystemClock.elapsedRealtime() - started)
+                        throw e
+                    } catch (e: Exception) {
+                        ProviderHealthRegistry.recordFailure(provider, e, SystemClock.elapsedRealtime() - started)
+                        throw e
+                    }
+                }
             } ?: throw NoTrackFoundException()
             currentSong = found
             found
@@ -112,6 +137,7 @@ class LyricsProviderService {
         }
 
         // 1. The provider the user picked (also serves cache hits instantly).
+        val preferredStarted = SystemClock.elapsedRealtime()
         val preferredSong = try {
             getSongInfo(query, offset, preferred)
         } catch (e: UnknownHostException) {
@@ -122,6 +148,7 @@ class LyricsProviderService {
             null
         }
         if (preferredSong != null) {
+            var lyricsFailed = false
             val lyrics = try {
                 lyricsFor(
                     provider = preferred,
@@ -134,14 +161,22 @@ class LyricsProviderService {
                     multiPersonWordByWord = multiPersonWordByWord,
                 )
             } catch (e: UnknownHostException) {
+                ProviderHealthRegistry.recordFailure(preferred, e, SystemClock.elapsedRealtime() - preferredStarted)
                 throw e
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                lyricsFailed = true
+                ProviderHealthRegistry.recordFailure(preferred, e, SystemClock.elapsedRealtime() - preferredStarted)
                 null
             }
+            val totalElapsed = SystemClock.elapsedRealtime() - preferredStarted
             if (!lyrics.isNullOrBlank()) {
+                ProviderHealthRegistry.recordSuccess(preferred, totalElapsed)
                 return ResolvedLyrics(preferred, preferredSong, lyrics)
+            }
+            if (!lyricsFailed) {
+                ProviderHealthRegistry.recordNotFound(preferred, totalElapsed)
             }
         }
 
@@ -184,6 +219,11 @@ class LyricsProviderService {
         val providers = Providers.entries.filter { it != Providers.ALL && it !in exclude }
         providers.forEach { provider ->
             launch(Dispatchers.IO) {
+                if (!forceRefresh && ProviderHealthRegistry.isCoolingDown(provider)) {
+                    send(ProviderLyricsResult(provider, error = ProviderHealthRegistry.COOLING_DOWN_ERROR))
+                    return@launch
+                }
+                val started = SystemClock.elapsedRealtime()
                 val result = try {
                     withTimeout(PROVIDER_TIMEOUT_MS) {
                         fetchFromProvider(
@@ -198,11 +238,21 @@ class LyricsProviderService {
                 } catch (e: TimeoutCancellationException) {
                     ProviderLyricsResult(provider, error = "Timed out")
                 } catch (e: UnknownHostException) {
+                    ProviderHealthRegistry.recordFailure(
+                        provider, e, SystemClock.elapsedRealtime() - started
+                    )
                     throw e
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     ProviderLyricsResult(provider, error = providerErrorMessage(e))
+                }
+                val elapsed = SystemClock.elapsedRealtime() - started
+                when {
+                    result.hasLyrics -> ProviderHealthRegistry.recordSuccess(provider, elapsed)
+                    result.error == "No match" || result.error == "No timed lyrics" ->
+                        ProviderHealthRegistry.recordNotFound(provider, elapsed)
+                    result.error != null -> ProviderHealthRegistry.recordFailure(provider, result.error!!, elapsed)
                 }
                 send(result)
             }

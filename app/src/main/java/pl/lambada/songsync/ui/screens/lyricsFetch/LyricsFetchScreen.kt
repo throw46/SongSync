@@ -232,6 +232,7 @@ fun SharedTransitionScope.LyricsFetchScreen(
                             allowTryingAgain = true,
                             selectedProvider = viewModel.displayProvider,
                             onExpandProvidersRequest = { expandedProviders = true },
+                            audioFilePath = viewModel.source?.filePath?.replace(".nowplaying", ""),
                         )
                     }
 

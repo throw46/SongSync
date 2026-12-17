@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pl.lambada.songsync.R
 import pl.lambada.songsync.domain.model.ProviderLyricsResult
+import pl.lambada.songsync.util.ProviderHealthRegistry
 
 private val TIMESTAMP_LINE = Regex("^\\[\\d+:\\d{2}")
 
@@ -147,7 +148,7 @@ private fun ProviderResultCard(
                     else -> Icon(
                         imageVector = Icons.Filled.ErrorOutline,
                         contentDescription = null,
-                        tint = if (result.error == "No match" || result.error == "No timed lyrics")
+                        tint = if (isNeutralProviderError(result.error))
                             MaterialTheme.colorScheme.onSurfaceVariant
                         else MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(20.dp),
@@ -196,7 +197,7 @@ private fun ProviderResultCard(
                 else -> Text(
                     text = result.error ?: "No match",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (result.error == "No match")
+                    color = if (isNeutralProviderError(result.error))
                         MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.error,
                     maxLines = 2,
@@ -206,6 +207,10 @@ private fun ProviderResultCard(
         }
     }
 }
+
+private fun isNeutralProviderError(error: String?): Boolean =
+    error == "No match" || error == "No timed lyrics" ||
+        error == ProviderHealthRegistry.COOLING_DOWN_ERROR
 
 private fun lyricLineCount(lyrics: String): Int =
     lyrics.lineSequence().count { TIMESTAMP_LINE.containsMatchIn(it.trim()) }

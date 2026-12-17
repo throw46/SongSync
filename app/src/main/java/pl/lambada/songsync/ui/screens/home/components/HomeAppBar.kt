@@ -40,6 +40,7 @@ fun HomeAppBar(
     onBatchDownloadRequest: () -> Unit,
     onSelectAllSongsRequest: () -> Unit,
     onInvertSongSelectionRequest: () -> Unit,
+    onSelectMissingSongsRequest: () -> Unit,
     cachedSize: Int,
 ) {
     MediumTopAppBar(
@@ -115,6 +116,19 @@ fun HomeAppBar(
                             expanded = false
                         }
                     )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.select_missing_lyrics),
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                        },
+                        onClick = {
+                            onSelectedClearAction()
+                            onSelectMissingSongsRequest()
+                            expanded = false
+                        }
+                    )
                 }
             } else {
                 HomeTopAppBarDropDown(
@@ -122,6 +136,7 @@ fun HomeAppBar(
                     selectedProvider = selectedProvider,
                     onProviderSelectRequest = onProviderSelectRequest,
                     onBatchDownloadRequest = onBatchDownloadRequest,
+                    onSelectMissingSongsRequest = onSelectMissingSongsRequest,
                 )
             }
         },

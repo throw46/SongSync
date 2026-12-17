@@ -17,6 +17,7 @@
     <string name="skipped">Skipped: %1$d</string>
     <string name="skip_existing_lyrics">Skip songs that already have lyrics</string>
     <string name="skip_existing_lyrics_description">Skips songs whose lyrics are already at the chosen destination (embedded lyrics or an .lrc file)</string>
+    <string name="lyrics_status_description">Icons on the song list show whether lyrics exist at the current destination (embedded lyrics when embedding is on, otherwise .lrc).</string>
     <string name="please_do_not_close_the_app_this_may_take_a_while">Please do not close the app, this may take a while</string>
     <string name="download_complete">Download complete</string>
     <string name="success">Success: %1$d</string>
@@ -89,7 +90,7 @@
     <string name="error_checking_for_updates">Error checking for updates</string>
     <string name="close">Close</string>
     <string name="filters">Filters</string>
-    <string name="no_lyrics_only">Only show songs without LRC file lyrics</string>
+    <string name="no_lyrics_only">Only show songs missing lyrics</string>
     <string name="ignore_folders">Ignore folders</string>
     <string name="save">Save</string>
     <string name="credentials_saved">Credentials saved</string>
@@ -219,4 +220,25 @@
     <string name="skip_changed">Skip changed</string>
     <string name="restore_report_title">Restore result</string>
     <string name="restore_report_body">Restored: %1$d\nSkipped (changed): %2$d\nMissing song files: %3$d\nFailed: %4$d</string>
+    <string name="lyrics_available">Lyrics available</string>
+    <string name="lyrics_missing">Missing lyrics</string>
+    <string name="select_missing_lyrics">Select missing lyrics</string>
+    <string name="retry_failed_songs">Retry failed (%1$d)</string>
+    <string name="provider_health">Provider health</string>
+    <string name="provider_health_summary">Recent provider results and temporary backoffs</string>
+    <string name="provider_health_note">A failed or rate-limited provider cools down so batch runs and All providers skip it for a while. A successful lookup clears the cooldown.</string>
+    <string name="provider_health_reset">Reset backoffs</string>
+    <string name="provider_health_ok">Reachable</string>
+    <string name="provider_health_failed">Last attempt failed</string>
+    <string name="provider_health_cooling">Cooling down (%1$d s)</string>
+    <string name="provider_health_stats">OK %1$d · No lyrics %2$d · Errors %3$d · %4$d ms</string>
+    <string name="provider_health_never">Not checked yet</string>
+    <string name="preview_lyrics">Preview timing</string>
+    <string name="preview_position">%1$s / %2$s</string>
+    <string name="preview_no_timestamps">This lyric has no timestamps to preview.</string>
+    <string name="preview_no_audio">No local audio available; drag the slider to scrub the highlighted line.</string>
+    <string name="play_preview">Play preview</string>
+    <string name="pause_preview">Pause preview</string>
+    <string name="preview_offset_minus">-0.1s</string>
+    <string name="preview_offset_plus">+0.1s</string>
 </resources>

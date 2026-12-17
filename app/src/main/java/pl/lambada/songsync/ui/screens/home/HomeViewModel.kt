@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -36,6 +37,7 @@ import pl.lambada.songsync.domain.model.SortValues
 import pl.lambada.songsync.services.NotificationListener
 import pl.lambada.songsync.util.downloadLyrics
 import pl.lambada.songsync.util.ext.toLrcFile
+import pl.lambada.songsync.util.hasLyricsForSong
 import java.io.File
 import java.util.UUID
 
@@ -48,6 +50,10 @@ class HomeViewModel(
 ) : ViewModel() {
     var cachedSongs: List<Song>? = null
     private var batchDownloadJob: Job? = null
+    private var lyricsStatusJob: Job? = null
+
+    /** filePath -> whether lyrics exist at the current destination (embedded or sibling .lrc). */
+    var songHasLyrics by mutableStateOf<Map<String, Boolean>>(emptyMap())
     val selectedSongs = mutableStateListOf<String>()
     var allSongs by mutableStateOf<List<Song>?>(null)
 
@@ -64,8 +70,8 @@ class HomeViewModel(
     private var cachedFolders: MutableList<String>? = null
     private var hideFolders = userSettingsController.blacklistedFolders.isNotEmpty()
 
-    // filtered folders/lyrics songs
-    private var _cachedFilteredSongs = MutableStateFlow<List<Song>>(emptyList())
+    // filtered folders/lyrics songs; null means no filter is active (show all songs)
+    private var _cachedFilteredSongs = MutableStateFlow<List<Song>?>(null)
 
     // searching
     private var _searchResults = MutableStateFlow<List<Song>>(emptyList())
@@ -73,7 +79,7 @@ class HomeViewModel(
     var displaySongs by mutableStateOf(
         when {
             searchQuery.isNotEmpty() -> _searchResults.value
-            _cachedFilteredSongs.value.isNotEmpty() -> _cachedFilteredSongs.value
+            _cachedFilteredSongs.value != null -> _cachedFilteredSongs.value!!
             else -> allSongs ?: listOf()
         }
     )
@@ -98,10 +104,10 @@ class HomeViewModel(
             .filterNotNull()
             // simple .combine wasn't enough apparently, so im using this
             .flatMapLatest { all ->
-                _cachedFilteredSongs.combine(_searchResults) { filtered, searchResults ->
+                _cachedFilteredSongs.combine(_searchResults) { filteredSongs, searchResults ->
                     when {
                         searchQuery.isNotEmpty() -> searchResults
-                        filtered.isNotEmpty() -> filtered
+                        filteredSongs != null -> filteredSongs
                         else -> all
                     }
                 }
@@ -112,6 +118,23 @@ class HomeViewModel(
 
     fun updateAllSongs(context: Context, sortBy: SortValues, sortOrder: SortOrders) = viewModelScope.launch(Dispatchers.IO) {
         allSongs = getAllSongs(context, sortBy, sortOrder)
+        refreshLyricsStatus(context)
+    }
+
+    /** Recomputes the per-row "has lyrics" badge on a background thread; safe to call repeatedly. */
+    fun refreshLyricsStatus(context: Context) {
+        val songs = cachedSongs ?: allSongs ?: return
+        val embedded = userSettingsController.embedLyricsIntoFiles
+        val appContext = context.applicationContext
+        lyricsStatusJob?.cancel()
+        lyricsStatusJob = viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                songs.mapNotNull { song ->
+                    song.filePath?.let { path -> path to hasLyricsForSong(appContext, path, embedded) }
+                }.toMap()
+            }
+            songHasLyrics = status
+        }
     }
 
     /**
@@ -179,7 +202,7 @@ class HomeViewModel(
             }
             cursor?.close()
             cachedSongs = songs
-            viewModelScope.launch { filterSongs() }
+            viewModelScope.launch { filterSongs(context) }
             viewModelScope.launch { updatePlayingSongInfo(context) }
             cachedSongs!!
         }
@@ -191,16 +214,13 @@ class HomeViewModel(
      */
     fun updateSearchResults(query: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            val activeFilter = _cachedFilteredSongs.value
             if (query.isEmpty()) {
-                _searchResults.value = _cachedFilteredSongs.value
+                _searchResults.value = activeFilter.orEmpty()
                 return@launch
             }
 
-            val data: List<Song> = when {
-                _cachedFilteredSongs.value.isNotEmpty() -> _cachedFilteredSongs.value
-                cachedSongs != null -> cachedSongs!!
-                else -> { return@launch }
-            }
+            val data: List<Song> = activeFilter ?: cachedSongs ?: return@launch
 
             val results = data.filter {
                 it.title?.contains(query, ignoreCase = true) == true ||
@@ -236,40 +256,49 @@ class HomeViewModel(
      * Filter songs based on user's preferences.
      * @return A list of songs depending on the user's preferences. If no preferences are set, null is returned, so app will use all songs.
      */
-    fun filterSongs() = viewModelScope.launch {
+    fun filterSongs(context: Context) = viewModelScope.launch {
+        val songs = cachedSongs ?: return@launch
         hideFolders = userSettingsController.blacklistedFolders.isNotEmpty()
+        val hideLyrics = userSettingsController.hideLyrics
+        val blacklisted = userSettingsController.blacklistedFolders.toSet()
+        val embedded = userSettingsController.embedLyricsIntoFiles
+        val appContext = context.applicationContext
 
-        when {
-            userSettingsController.hideLyrics && hideFolders -> {
-                _cachedFilteredSongs.value = cachedSongs!!
-                    .filter {
-                        it.filePath.toLrcFile()?.exists() != true && !userSettingsController.blacklistedFolders.contains(
-                            it.filePath!!.substring(
-                                0, it.filePath.lastIndexOf("/")
-                            )
-                        )
+        val filtered: List<Song>? = if (!hideLyrics && !hideFolders) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                songs.filter { song ->
+                    val inBlacklistedFolder = !blacklisted.isEmpty() && song.filePath?.let { path ->
+                        val folder = path.substring(0, path.lastIndexOf("/"))
+                        folder in blacklisted
+                    } == true
+                    if (hideFolders && inBlacklistedFolder) return@filter false
+                    if (hideLyrics) {
+                        val path = song.filePath ?: return@filter true
+                        !hasLyricsForSong(appContext, path, embedded)
+                    } else {
+                        true
                     }
-            }
-
-            userSettingsController.hideLyrics -> {
-                _cachedFilteredSongs.value = cachedSongs!!
-                    .filter { it.filePath.toLrcFile()?.exists() != true }
-            }
-
-            hideFolders -> {
-                _cachedFilteredSongs.value = cachedSongs!!.filter {
-                    !userSettingsController.blacklistedFolders.contains(
-                        it.filePath!!.substring(
-                            0,
-                            it.filePath.lastIndexOf("/")
-                        )
-                    )
                 }
             }
+        }
+        _cachedFilteredSongs.value = filtered
+    }
 
-            else -> {
-                _cachedFilteredSongs.value = emptyList()
-            }
+    /** Selects every displayed song whose lyrics are missing at the current destination. */
+    fun selectMissingLyricsSongs(context: Context) = viewModelScope.launch {
+        val embedded = userSettingsController.embedLyricsIntoFiles
+        val appContext = context.applicationContext
+        val candidates = displaySongs.mapNotNull { song -> song.filePath?.let { it to song } }
+        val missing = withContext(Dispatchers.IO) {
+            candidates.filter { (path, _) -> !hasLyricsForSong(appContext, path, embedded) }.map { it.first }
+        }
+        selectedSongs.clear()
+        selectedSongs.addAll(missing)
+        if (missing.isNotEmpty()) {
+            showSearch = false
+            showingSearch = false
         }
     }
 
@@ -334,6 +363,7 @@ class HomeViewModel(
 
     fun batchDownloadLyrics(
         context: Context,
+        songs: List<Song> = songsToBatchDownload,
         onProgressUpdate: (
             successCount: Int,
             noLyricsCount: Int,
@@ -341,19 +371,21 @@ class HomeViewModel(
             skippedCount: Int
         ) -> Unit,
         onDownloadComplete: (batchId: String) -> Unit,
-        onRateLimitReached: () -> Unit
+        onRateLimitReached: () -> Unit,
+        onFailedSong: (Song) -> Unit = {},
     ) {
         batchDownloadJob?.cancel()
         batchDownloadJob = viewModelScope.launch {
             val batchId = "batch-${System.currentTimeMillis()}"
             downloadLyrics(
-                songs = songsToBatchDownload,
+                songs = songs,
                 viewModel = this@HomeViewModel,
                 context = context,
                 batchId = batchId,
                 onProgressUpdate = onProgressUpdate,
                 onDownloadComplete = { onDownloadComplete(batchId) },
                 onRateLimitReached = onRateLimitReached,
+                onFailedSong = onFailedSong,
             )
         }
     }

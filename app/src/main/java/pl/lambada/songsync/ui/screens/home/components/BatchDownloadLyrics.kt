@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.lambada.songsync.R
+import pl.lambada.songsync.domain.model.Song
 import pl.lambada.songsync.ui.screens.home.HomeViewModel
 import pl.lambada.songsync.ui.screens.home.components.batchDownload.BatchDownloadWarningDialog
 import pl.lambada.songsync.ui.screens.home.components.batchDownload.DownloadCompleteDialog
@@ -43,13 +44,15 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
     var failedCount by rememberSaveable { mutableIntStateOf(0) }
     var skippedCount by rememberSaveable { mutableIntStateOf(0) }
     var batchId by rememberSaveable { mutableStateOf<String?>(null) }
+    var batchSongs by remember { mutableStateOf(songs.toList()) }
+    var failedSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var undoEntries by remember { mutableStateOf<List<LyricsBackupEntry>>(emptyList()) }
     var restoreRequest by remember { mutableStateOf<List<LyricsBackupEntry>?>(null) }
     var conflictEntries by remember { mutableStateOf<List<LyricsBackupEntry>?>(null) }
     var firstReport by remember { mutableStateOf<RestoreReport?>(null) }
     var lastReport by remember { mutableStateOf<RestoreReport?>(null) }
     val count = successCount + failedCount + noLyricsCount + skippedCount
-    val total = songs.size
+    val total = batchSongs.size
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -64,9 +67,10 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
     }
 
     val startBatchDownload = remember {
-        {
+        { songsToProcess: List<Song> ->
             viewModel.batchDownloadLyrics(
                 context,
+                songs = songsToProcess,
                 onProgressUpdate = { newSuccessCount, newNoLyricsCount, newFailedCount, newSkippedCount ->
                     if (uiState == UiState.Pending) {
                         successCount = newSuccessCount
@@ -79,12 +83,19 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
                     if (uiState == UiState.Pending) {
                         batchId = completedBatchId
                         uiState = UiState.Done
+                        viewModel.refreshLyricsStatus(context)
                     }
                 },
                 onRateLimitReached = {
                     if (uiState == UiState.Pending) {
                         uiState = UiState.RateLimited
                         viewModel.cancelBatchDownload()
+                        viewModel.refreshLyricsStatus(context)
+                    }
+                },
+                onFailedSong = { failedSong ->
+                    if (uiState == UiState.Pending) {
+                        failedSongs = failedSongs + failedSong
                     }
                 }
             )
@@ -96,13 +107,14 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
         UiState.Warning -> BatchDownloadWarningDialog(
             songsCount = songs.size,
             onConfirm = {
+                batchSongs = songs.toList()
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
                     uiState = UiState.LegacyPrompt
                 } else {
                     // Set Pending before starting: a batch where every song is skipped can finish
                     // without ever suspending, and its completion callback must not see Warning.
                     uiState = UiState.Pending
-                    startBatchDownload()
+                    startBatchDownload(batchSongs)
                 }
             },
             onDismiss = { uiState = UiState.Cancelled },
@@ -115,7 +127,7 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
         UiState.LegacyPrompt -> LegacyPromptDialog(
             onConfirm = {
                 uiState = UiState.Pending
-                startBatchDownload()
+                startBatchDownload(batchSongs)
             },
             onDismiss = { uiState = UiState.Cancelled }
         )
@@ -125,7 +137,7 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
                 if (total != 0) (count.toFloat() / total.toFloat() * 100).roundToInt() else 0
 
             DownloadProgressDialog(
-                currentSongTitle = songs.getOrNull(count % total)?.title,
+                currentSongTitle = if (total > 0) batchSongs.getOrNull(count % total)?.title else null,
                 count = count,
                 total = total,
                 percentage = percentage,
@@ -136,6 +148,7 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
                 onCancel = {
                     uiState = UiState.Cancelled
                     viewModel.cancelBatchDownload()
+                    viewModel.refreshLyricsStatus(context)
                 },
                 disableMarquee = viewModel.userSettingsController.disableMarquee
             )
@@ -148,6 +161,20 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
             skippedCount = skippedCount,
             canUndo = undoEntries.isNotEmpty(),
             onUndo = { restoreRequest = undoEntries },
+            failedSongCount = failedSongs.size,
+            onRetryFailed = {
+                val retry = failedSongs.toList()
+                failedSongs = emptyList()
+                batchId = null
+                undoEntries = emptyList()
+                successCount = 0
+                noLyricsCount = 0
+                failedCount = 0
+                skippedCount = 0
+                batchSongs = retry
+                uiState = UiState.Pending
+                startBatchDownload(retry)
+            },
             onDismiss = { uiState = UiState.Cancelled }
         )
 

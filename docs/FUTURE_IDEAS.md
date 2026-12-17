@@ -3,8 +3,25 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
-## Implemented (as of versionCode 439)
+## Implemented (as of versionCode 440)
 
+- **Consistent lyrics-status UI**: song rows show a lyrics-present/missing icon using the same
+  destination check as batch skip (embedded `LYRICS` when embedding, otherwise non-empty sibling
+  `.lrc`). The "Only show songs without LRC file lyrics" filter uses the same check and now
+  correctly shows an empty list when every song has lyrics. Added "Select missing lyrics" in the
+  top-bar overflow (normal and selection mode).
+- **Retry failed songs**: the batch completion dialog tracks songs that failed and offers
+  "Retry failed (N)" to rerun only those songs without re-processing successful/skipped ones.
+- **Provider health and backoff**: `util/ProviderHealth.kt` tracks OK / no-lyrics / error counts,
+  latency, last error and temporary cooldowns (30s base, 60s+ for rate limits, capped at 5m).
+  Batch queries and All providers skip cooling providers (reported as neutral "Cooling down");
+  Refresh and a successful lookup clear the cooldown. Settings → Provider health shows status,
+  stats, last error and a Reset backoffs button.
+- **Lyrics timing preview**: "Preview timing" in the lyrics result screen opens a dialog with a
+  scrubber and -/+ 0.1s offset buttons. When a local song file is available it also plays the
+  track with play/pause and live position; remote-only searches still scrub.
+- **Release output location**: APKs are stored in `SongSync/builds/` (git-ignored) and a
+  `SongSync Builds.lnk` shortcut on the Desktop opens that folder. Nothing is copied to Desktop.
 - **Extra lyric providers + fallback**: All providers mode (parallel search + lyrics results,
   streamed per provider, tap to pick, remembered per song), automatic fallback to other providers
   when the selected provider has no synced lyrics; provider actually used is shown in the header.
@@ -18,8 +35,9 @@ implemented and what is deliberately deferred, so it survives session/context re
   notification permission (Android 13+), and notification-listener access live under
   Settings → Permissions. Home shows a "Storage access needed" banner when all-files access is
   missing, and library loading catches `SecurityException` instead of hanging.
-- **Release builds**: R8 minified, debug-signed, versionCode incremented per build. APKs copied to
-  the Desktop.
+- **Release builds**: R8 minified, debug-signed with the debug keystore, versionCode incremented
+  per build. APKs are copied to `SongSync/builds/` (git-ignored), reachable through the Desktop
+  `SongSync Builds.lnk` shortcut.
 - **Lyrics backups before overwrite**: setting `backupLyricsBeforeOverwrite` (default on).
   Previous lyrics are kept app-privately in `filesDir/lyrics_backups` (not `cacheDir`), one JSON
   file per modified song with action (replaced/created), mode (.lrc/embedded), previous content
@@ -71,23 +89,18 @@ What proper background support needs:
 
 ### 2. Other backlog ideas
 
-- **Consistent "has lyrics" filter**: make `hideLyrics` use the same check as batch skip
-  (embedded `LYRICS` when embedding, else a non-empty sibling `.lrc`); consider adding a
-  "Has lyrics" filter too.
-- **Lyrics preview/player**: preview downloaded synced lyrics with a playback position slider
-  and +/- offset buttons before saving/overwriting.
-- **Provider health page**: last success, average latency, failure count per provider, enable/
-  reorder toggles, and a "Test" query. Add short per-provider cooldowns/backoff on HTTP 429 or
-  timeouts, and distinguish "rate limited" from "no lyrics" in batch reports.
+- **Lyrics filters**: add a "Has lyrics" filter to complement "Only show songs missing lyrics".
+- **Provider health extras**: enable/reorder provider toggles, average latency and a "Test" query
+  in the provider health dialog; distinguish "rate limited" from generic errors in batch reports.
 - **Settings export/import**: JSON export/import of provider, folder blacklist, toggles and
   optionally cached lyrics for reinstall/device migration.
 - **Limited-permission mode**: `READ_MEDIA_AUDIO` library browsing when all-files access is
   denied, plus SAF folder picker for saving `.lrc` files.
 - **Backup extras**: optional `.lrc.bak` visible next to songs and a setting for how many versions
   per song to retain.
-- **Smaller polish**: lyrics-present icon on song rows, persist per-song provider/offset choices,
-  "Retry failed only" action and optional text report after batch, move remaining hardcoded UI
-  strings to resources, GitHub Actions APK builds/unit tests, dedicated release keystore.
+- **Smaller polish**: persist per-song provider/offset choices, optional text report after batch,
+  move remaining hardcoded UI strings to resources, GitHub Actions APK builds/unit tests,
+  dedicated release keystore.
 - Release builds currently debug-signed (`RELEASE_STORE_FILE` etc. are optional in
   `build.gradle.kts`; debug keystore used). A dedicated persistent release keystore would avoid
   needing to uninstall/reinstall between builds.
