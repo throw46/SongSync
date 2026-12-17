@@ -3,7 +3,7 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
-## Implemented (as of versionCode 438)
+## Implemented (as of versionCode 439)
 
 - **Extra lyric providers + fallback**: All providers mode (parallel search + lyrics results,
   streamed per provider, tap to pick, remembered per song), automatic fallback to other providers
@@ -44,6 +44,10 @@ implemented and what is deliberately deferred, so it survives session/context re
   files are untouched.
 - **Offline-first startup**: the blocking startup internet dialog is gone. Home and the local
   library open immediately; network failures are reported only when a network action is used.
+- **Real batch Cancel**: Cancel now cancels the running `viewModelScope` job instead of only
+  hiding the dialog. Cancellation propagates through the song loop and stops at the current
+  suspension point; completed songs stay saved. Progress/completion callbacks are ignored once
+  cancelled, and hitting the rate-limit threshold also stops the job.
 
 ## Deferred / next ideas
 
@@ -61,8 +65,7 @@ What proper background support needs:
 - Manifest: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, service declaration; Android 13+
   `POST_NOTIFICATIONS` (now grantable from Settings); Android 14/15 FGS type/time limits apply.
 - Consider 2–3 concurrent workers (per-song work is network-bound) with a shared rate-limit guard.
-- While in there: **fix Cancel**. Right now `onCancel` only closes the dialog; it does not cancel
-  the `viewModelScope` job, so the batch keeps running/downloading after Cancel.
+- Partial-batch undo/resume metadata (the current job only reports its batch id on completion).
 - Existing `MainActivity.onResume` cancels notification id 2 ("Done") from an earlier
   notification attempt; reuse/replace that channel (`batch_download_lyrics`) for progress.
 

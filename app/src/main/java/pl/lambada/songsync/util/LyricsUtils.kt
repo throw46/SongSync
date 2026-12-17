@@ -12,6 +12,9 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.kyant.taglib.TagLib
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import pl.lambada.songsync.R
 import pl.lambada.songsync.domain.model.Song
 import pl.lambada.songsync.domain.model.SongInfo
@@ -208,6 +211,7 @@ suspend fun downloadLyrics(
     var consecutiveNotFound = 0
 
     songs.forEach { song ->
+        currentCoroutineContext().ensureActive()
         val skipExistingLyrics = viewModel.userSettingsController.skipExistingLyrics
         val shouldSkip = skipExistingLyrics && hasExistingLyrics(
             context = context,
@@ -244,6 +248,7 @@ suspend fun downloadLyrics(
         onProgressUpdate(successCount, noLyricsCount, failedCount, skippedCount)
     }
 
+    currentCoroutineContext().ensureActive()
     onDownloadComplete()
 }
 
@@ -300,7 +305,10 @@ private suspend fun downloadLyricsForSong(
             .getSongInfo(query)
             ?: throw NullPointerException("Song info result is null")
     }
-        .onFailure(onFailedSongInfoResponse)
+        .onFailure { e ->
+            if (e is CancellationException) throw e
+            onFailedSongInfoResponse(e)
+        }
         .onSuccess { songInfo ->
             onSuccessfulSongInfoResponse()
 
@@ -312,7 +320,10 @@ private suspend fun downloadLyricsForSong(
                     )
                     ?: throw NullPointerException("Lyrics result is null")
             }
-                .onFailure(onFailedLyricsResponse)
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    onFailedLyricsResponse(e)
+                }
                 .onSuccess {
                     val lrcContent = formatLyrics(
                         songInfo,

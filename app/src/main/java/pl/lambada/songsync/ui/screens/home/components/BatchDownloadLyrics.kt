@@ -68,16 +68,25 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
             viewModel.batchDownloadLyrics(
                 context,
                 onProgressUpdate = { newSuccessCount, newNoLyricsCount, newFailedCount, newSkippedCount ->
-                    successCount = newSuccessCount
-                    noLyricsCount = newNoLyricsCount
-                    failedCount = newFailedCount
-                    skippedCount = newSkippedCount
+                    if (uiState == UiState.Pending) {
+                        successCount = newSuccessCount
+                        noLyricsCount = newNoLyricsCount
+                        failedCount = newFailedCount
+                        skippedCount = newSkippedCount
+                    }
                 },
                 onDownloadComplete = { completedBatchId ->
-                    batchId = completedBatchId
-                    uiState = UiState.Done
+                    if (uiState == UiState.Pending) {
+                        batchId = completedBatchId
+                        uiState = UiState.Done
+                    }
                 },
-                onRateLimitReached = { uiState = UiState.RateLimited }
+                onRateLimitReached = {
+                    if (uiState == UiState.Pending) {
+                        uiState = UiState.RateLimited
+                        viewModel.cancelBatchDownload()
+                    }
+                }
             )
         }
     }
@@ -87,11 +96,13 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
         UiState.Warning -> BatchDownloadWarningDialog(
             songsCount = songs.size,
             onConfirm = {
-                uiState = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                    UiState.LegacyPrompt
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    uiState = UiState.LegacyPrompt
                 } else {
+                    // Set Pending before starting: a batch where every song is skipped can finish
+                    // without ever suspending, and its completion callback must not see Warning.
+                    uiState = UiState.Pending
                     startBatchDownload()
-                    UiState.Pending
                 }
             },
             onDismiss = { uiState = UiState.Cancelled },
@@ -122,7 +133,10 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
                 noLyricsCount = noLyricsCount,
                 failedCount = failedCount,
                 skippedCount = skippedCount,
-                onCancel = { uiState = UiState.Cancelled },
+                onCancel = {
+                    uiState = UiState.Cancelled
+                    viewModel.cancelBatchDownload()
+                },
                 disableMarquee = viewModel.userSettingsController.disableMarquee
             )
         }

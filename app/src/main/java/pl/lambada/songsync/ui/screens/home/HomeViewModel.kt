@@ -19,6 +19,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,6 +47,7 @@ class HomeViewModel(
     private val lyricsProviderService: LyricsProviderService
 ) : ViewModel() {
     var cachedSongs: List<Song>? = null
+    private var batchDownloadJob: Job? = null
     val selectedSongs = mutableStateListOf<String>()
     var allSongs by mutableStateOf<List<Song>?>(null)
 
@@ -340,17 +342,26 @@ class HomeViewModel(
         ) -> Unit,
         onDownloadComplete: (batchId: String) -> Unit,
         onRateLimitReached: () -> Unit
-    ) = viewModelScope.launch {
-        val batchId = "batch-${System.currentTimeMillis()}"
-        downloadLyrics(
-            songs = songsToBatchDownload,
-            viewModel = this@HomeViewModel,
-            context = context,
-            batchId = batchId,
-            onProgressUpdate = onProgressUpdate,
-            onDownloadComplete = { onDownloadComplete(batchId) },
-            onRateLimitReached = onRateLimitReached,
-        )
+    ) {
+        batchDownloadJob?.cancel()
+        batchDownloadJob = viewModelScope.launch {
+            val batchId = "batch-${System.currentTimeMillis()}"
+            downloadLyrics(
+                songs = songsToBatchDownload,
+                viewModel = this@HomeViewModel,
+                context = context,
+                batchId = batchId,
+                onProgressUpdate = onProgressUpdate,
+                onDownloadComplete = { onDownloadComplete(batchId) },
+                onRateLimitReached = onRateLimitReached,
+            )
+        }
+    }
+
+    /** Stops the running batch after the current suspension point. Finished songs stay saved. */
+    fun cancelBatchDownload() {
+        batchDownloadJob?.cancel()
+        batchDownloadJob = null
     }
 
     fun updatePlayingSongInfo(context: Context) = runCatching {
