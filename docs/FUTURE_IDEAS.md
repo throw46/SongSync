@@ -20,8 +20,8 @@ implemented and what is deliberately deferred, so it survives session/context re
 - **Lyrics timing preview**: "Preview timing" in the lyrics result screen opens a dialog with a
   scrubber and -/+ 0.1s offset buttons. When a local song file is available it also plays the
   track with play/pause and live position; remote-only searches still scrub.
-- **Release output location**: APKs are stored in `SongSync/builds/` (git-ignored) and a
-  `SongSync Builds.lnk` shortcut on the Desktop opens that folder. Nothing is copied to Desktop.
+- **Release output location**: APKs are stored in `SongSync/builds/` (git-ignored), keeping only
+  the latest version's debug and release APKs. Nothing is copied to Desktop.
 - **Extra lyric providers + fallback**: All providers mode (parallel search + lyrics results,
   streamed per provider, tap to pick, remembered per song), automatic fallback to other providers
   when the selected provider has no synced lyrics; provider actually used is shown in the header.
@@ -36,8 +36,8 @@ implemented and what is deliberately deferred, so it survives session/context re
   Settings → Permissions. Home shows a "Storage access needed" banner when all-files access is
   missing, and library loading catches `SecurityException` instead of hanging.
 - **Release builds**: R8 minified, debug-signed with the debug keystore, versionCode incremented
-  per build. APKs are copied to `SongSync/builds/` (git-ignored), reachable through the Desktop
-  `SongSync Builds.lnk` shortcut.
+  per build. APKs are copied to `SongSync/builds/` (git-ignored), replacing older versions so only
+  the latest debug and release APKs remain.
 - **Lyrics backups before overwrite**: setting `backupLyricsBeforeOverwrite` (default on).
   Previous lyrics are kept app-privately in `filesDir/lyrics_backups` (not `cacheDir`), one JSON
   file per modified song with action (replaced/created), mode (.lrc/embedded), previous content
