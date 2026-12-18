@@ -189,7 +189,10 @@ enum class Providers(val displayName: String, val hasWordByWord: Boolean) {
     LYRICSPLUS("LyricsPlus", true),
 }
 
-// only for invoking the task and handling and reporting progress
+/** A song that failed during a batch download, with a short user-visible reason. */
+data class FailedSong(val song: Song, val reason: String)
+
+/** only for invoking the task and handling and reporting progress */
 suspend fun downloadLyrics(
     songs: List<Song>,
     viewModel: HomeViewModel,
@@ -203,7 +206,7 @@ suspend fun downloadLyrics(
     ) -> Unit,
     onDownloadComplete: () -> Unit,
     onRateLimitReached: () -> Unit,
-    onFailedSong: (Song) -> Unit = {},
+    onFailedSong: (FailedSong) -> Unit = {},
 ) {
     var successCount = 0
     var noLyricsCount = 0
@@ -228,20 +231,20 @@ suspend fun downloadLyrics(
                 viewModel,
                 context,
                 batchId,
-                onFailedSongInfoResponse = {
+                onFailedSongInfoResponse = { error ->
                     failedCount++
                     consecutiveNotFound++
-                    onFailedSong(song)
+                    onFailedSong(FailedSong(song, batchFailureReason("Song search", error)))
                     if (consecutiveNotFound >= 5) onRateLimitReached()
                 },
                 onSuccessfulSongInfoResponse = { consecutiveNotFound = 0 },
-                onFailedLyricsResponse = {
-                    if (it is NullPointerException || it is FileNotFoundException)
+                onFailedLyricsResponse = { error ->
+                    if (error is NullPointerException || error is FileNotFoundException)
                         noLyricsCount++
                     else {
                         failedCount++
                         consecutiveNotFound++
-                        onFailedSong(song)
+                        onFailedSong(FailedSong(song, batchFailureReason("Lyrics", error)))
                     }
                 },
                 onLyricsSaved = { successCount++ }
@@ -253,6 +256,13 @@ suspend fun downloadLyrics(
 
     currentCoroutineContext().ensureActive()
     onDownloadComplete()
+}
+
+private fun batchFailureReason(stage: String, error: Throwable): String {
+    val detail = error.message?.takeIf { it.isNotBlank() }
+        ?: error::class.java.simpleName.takeIf { it.isNotBlank() }
+        ?: "Unknown error"
+    return "$stage: $detail"
 }
 
 /**

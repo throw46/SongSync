@@ -241,6 +241,7 @@
     <string name="backup_action_lrc_deleted">Removed .lrc file</string>
     <string name="select_missing_lyrics">Select missing lyrics</string>
     <string name="retry_failed_songs">Retry failed (%1$d)</string>
+    <string name="failed_songs_header">Failed songs (%1$d)</string>
     <string name="provider_health">Provider health</string>
     <string name="provider_health_summary">Recent provider results and temporary backoffs</string>
     <string name="provider_health_note">A failed or rate-limited provider cools down so batch runs and All providers skip it for a while. A successful lookup clears the cooldown.</string>

@@ -24,6 +24,7 @@ import pl.lambada.songsync.ui.screens.home.components.batchDownload.DownloadComp
 import pl.lambada.songsync.ui.screens.home.components.batchDownload.DownloadProgressDialog
 import pl.lambada.songsync.ui.screens.home.components.batchDownload.LegacyPromptDialog
 import pl.lambada.songsync.ui.screens.home.components.batchDownload.RateLimitedDialog
+import pl.lambada.songsync.util.FailedSong
 import pl.lambada.songsync.util.LyricsBackupEntry
 import pl.lambada.songsync.util.LyricsBackupManager
 import pl.lambada.songsync.util.LyricsBackupStore
@@ -45,7 +46,7 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
     var skippedCount by rememberSaveable { mutableIntStateOf(0) }
     var batchId by rememberSaveable { mutableStateOf<String?>(null) }
     var batchSongs by remember { mutableStateOf(songs.toList()) }
-    var failedSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var failedSongs by remember { mutableStateOf<List<FailedSong>>(emptyList()) }
     var undoEntries by remember { mutableStateOf<List<LyricsBackupEntry>>(emptyList()) }
     var restoreRequest by remember { mutableStateOf<List<LyricsBackupEntry>?>(null) }
     var conflictEntries by remember { mutableStateOf<List<LyricsBackupEntry>?>(null) }
@@ -93,9 +94,9 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
                         viewModel.refreshLyricsStatus()
                     }
                 },
-                onFailedSong = { failedSong ->
+                onFailedSong = { failure ->
                     if (uiState == UiState.Pending) {
-                        failedSongs = failedSongs + failedSong
+                        failedSongs = failedSongs + failure
                     }
                 }
             )
@@ -161,9 +162,9 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
             skippedCount = skippedCount,
             canUndo = undoEntries.isNotEmpty(),
             onUndo = { restoreRequest = undoEntries },
-            failedSongCount = failedSongs.size,
+            failedSongs = failedSongs,
             onRetryFailed = {
-                val retry = failedSongs.toList()
+                val retry = failedSongs.map { it.song }
                 failedSongs = emptyList()
                 batchId = null
                 undoEntries = emptyList()
@@ -178,7 +179,10 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
             onDismiss = { uiState = UiState.Cancelled }
         )
 
-        UiState.RateLimited -> RateLimitedDialog(onDismiss = { uiState = UiState.Cancelled })
+        UiState.RateLimited -> RateLimitedDialog(
+            failedSongs = failedSongs,
+            onDismiss = { uiState = UiState.Cancelled }
+        )
     }
 
     fun runRestore(entries: List<LyricsBackupEntry>, force: Boolean, prior: RestoreReport?) {

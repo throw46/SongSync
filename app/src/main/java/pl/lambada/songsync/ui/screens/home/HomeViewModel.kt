@@ -38,6 +38,7 @@ import pl.lambada.songsync.domain.model.SongInfo
 import pl.lambada.songsync.domain.model.SortOrders
 import pl.lambada.songsync.domain.model.SortValues
 import pl.lambada.songsync.services.NotificationListener
+import pl.lambada.songsync.util.FailedSong
 import pl.lambada.songsync.util.LyricsBackupManager
 import pl.lambada.songsync.util.LyricsLocation
 import pl.lambada.songsync.util.detectLyricsLocation
@@ -450,7 +451,7 @@ class HomeViewModel(
         ) -> Unit,
         onDownloadComplete: (batchId: String) -> Unit,
         onRateLimitReached: () -> Unit,
-        onFailedSong: (Song) -> Unit = {},
+        onFailedSong: (FailedSong) -> Unit = {},
     ) {
         batchDownloadJob?.cancel()
         batchDownloadJob = viewModelScope.launch {

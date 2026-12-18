@@ -3,6 +3,12 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
+# Implemented (as of versionCode 445)
+
+- **Failed song details in batch dialogs (v445)**: Batch completion and rate-limit dialogs now
+  show a scrollable "Failed songs (N)" list with each song's title, artist, and failure reason
+  ("Song search: ..." or "Lyrics: ..."). Retry failed still retries exactly those songs.
+
 # Implemented (as of versionCode 444)
 
 - **Embed LRC deletion cleanup (v444)**: "Delete .lrc after embedding" now applies after every

@@ -1,6 +1,8 @@
 package pl.lambada.songsync.ui.screens.home.components.batchDownload
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -8,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import pl.lambada.songsync.R
+import pl.lambada.songsync.util.FailedSong
 
 @Composable
 fun DownloadCompleteDialog(
@@ -15,7 +18,7 @@ fun DownloadCompleteDialog(
     noLyricsCount: Int,
     failedCount: Int,
     skippedCount: Int,
-    failedSongCount: Int = 0,
+    failedSongs: List<FailedSong> = emptyList(),
     onRetryFailed: () -> Unit = {},
     canUndo: Boolean = false,
     onUndo: () -> Unit = {},
@@ -26,12 +29,13 @@ fun DownloadCompleteDialog(
             Text(text = stringResource(id = R.string.batch_download_lyrics))
         },
         text = {
-            Column {
+            Column(modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
                 Text(text = stringResource(R.string.download_complete))
                 Text(text = stringResource(R.string.success, successCount))
                 Text(text = stringResource(R.string.no_lyrics, noLyricsCount))
                 Text(text = stringResource(R.string.failed, failedCount))
                 Text(text = stringResource(R.string.skipped, skippedCount))
+                FailedSongsSection(failedSongs = failedSongs)
             }
         },
         onDismissRequest = onDismiss,
@@ -40,14 +44,14 @@ fun DownloadCompleteDialog(
                 Text(text = stringResource(id = R.string.ok))
             }
         },
-        dismissButton = if (canUndo || failedSongCount > 0) {
+        dismissButton = if (canUndo || failedSongs.isNotEmpty()) {
             {
                 androidx.compose.foundation.layout.Column(
                     horizontalAlignment = androidx.compose.ui.Alignment.End
                 ) {
-                    if (failedSongCount > 0) {
+                    if (failedSongs.isNotEmpty()) {
                         OutlinedButton(onClick = onRetryFailed) {
-                            Text(text = stringResource(id = R.string.retry_failed_songs, failedSongCount))
+                            Text(text = stringResource(id = R.string.retry_failed_songs, failedSongs.size))
                         }
                     }
                     if (canUndo) {
