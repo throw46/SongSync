@@ -92,7 +92,7 @@ fun HomeScreen(
                 hasStorageAccess = context.hasAllFilesAccess()
                 if (hasStorageAccess && viewModel.allSongs != null) {
                     // Refresh after coming back from single-song save/embed or settings.
-                    viewModel.refreshLyricsStatus(context)
+                    viewModel.refreshLyricsStatus()
                 }
             }
         }
@@ -120,7 +120,7 @@ fun HomeScreen(
         hasStorageAccess
     ) {
         if (hasStorageAccess && viewModel.allSongs != null) {
-            viewModel.refreshLyricsStatus(context)
+            viewModel.refreshLyricsStatus()
         }
     }
 
@@ -131,6 +131,10 @@ fun HomeScreen(
             if (viewModel.selectedSongs.size > 0) {
                 // keep displaying "1 selected" during fade-out, don't say "0 selected"
                 cachedSize = viewModel.selectedSongs.size
+            }
+            val selectedAlbum = viewModel.selectedAlbum()
+            val selectedAlbumLabel = selectedAlbum?.let { album ->
+                album.albumName ?: stringResource(R.string.unknown_album)
             }
 
             BackPressHandler(
@@ -153,6 +157,10 @@ fun HomeScreen(
                     onSelectAllSongsRequest = viewModel::selectAllDisplayingSongs,
                     onInvertSongSelectionRequest = viewModel::invertSongSelection,
                     onSelectMissingSongsRequest = { viewModel.selectMissingLyricsSongs(context) },
+                    selectedAlbumName = selectedAlbumLabel,
+                    onSelectAlbumRequest = {
+                        selectedAlbum?.albumId?.let { viewModel.selectAlbumSongs(it) }
+                    },
                     cachedSize = cachedSize
                 )
             }
@@ -230,6 +238,7 @@ fun HomeScreenLoaded(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val refreshState = rememberPullToRefreshState()
+    val showLyricsStatus = viewModel.userSettingsController.showLyricsStatus
 
     if (isBatchDownload) {
         BatchDownloadLyrics(
@@ -338,6 +347,16 @@ fun HomeScreenLoaded(
 
             item {
                 if (viewModel.playingSongTitle.isNotEmpty()) {
+                    val nowPlayingStatusPath = viewModel.playingSongFilePath.removeSuffix(".nowplaying")
+                    val statusKey = if (nowPlayingStatusPath.isNotEmpty()) {
+                        viewModel.lyricsStatusKey(nowPlayingStatusPath)
+                    } else null
+                    val hasLyrics = statusKey?.let { viewModel.songHasLyrics[it] }
+                    LaunchedEffect(statusKey, showLyricsStatus, hasLyrics == null) {
+                        if (showLyricsStatus && statusKey != null && hasLyrics == null) {
+                            viewModel.probeLyricsStatus(context, nowPlayingStatusPath)
+                        }
+                    }
                     Text(stringResource(id = R.string.now_playing_song))
                     SongItem(
                         filePath = viewModel.playingSongFilePath,
@@ -367,7 +386,7 @@ fun HomeScreenLoaded(
                         animatedVisibilityScope = animatedVisibilityScope,
                         disableMarquee = viewModel.userSettingsController.disableMarquee,
                         showPath = viewModel.userSettingsController.showPath,
-                        hasLyrics = viewModel.songHasLyrics[viewModel.playingSongFilePath]
+                        hasLyrics = if (showLyricsStatus) hasLyrics else null
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     HorizontalDivider()
@@ -376,10 +395,18 @@ fun HomeScreenLoaded(
 
             items(viewModel.displaySongs.size) { index ->
                 val song = viewModel.displaySongs[index]
+                val statusPath = song.filePath
+                    ?: error("a song in the list of files did not have a file path")
+                val statusKey = viewModel.lyricsStatusKey(statusPath)
+                val hasLyrics = viewModel.songHasLyrics[statusKey]
+                LaunchedEffect(statusKey, showLyricsStatus, hasLyrics == null) {
+                    if (showLyricsStatus && hasLyrics == null) {
+                        viewModel.probeLyricsStatus(context, statusPath)
+                    }
+                }
 
                 SongItem(
-                    filePath = song.filePath
-                        ?: error("a song in the list of files did not have a file path"),
+                    filePath = statusPath,
                     selected = selected.contains(song.filePath),
                     quickSelect = selected.size > 0,
                     onSelectionChanged = { newValue ->
@@ -401,7 +428,7 @@ fun HomeScreenLoaded(
                     animatedVisibilityScope = animatedVisibilityScope,
                     disableMarquee = viewModel.userSettingsController.disableMarquee,
                     showPath = viewModel.userSettingsController.showPath,
-                    hasLyrics = song.filePath?.let { viewModel.songHasLyrics[it] }
+                    hasLyrics = if (showLyricsStatus) hasLyrics else null
                 )
             }
 

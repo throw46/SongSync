@@ -11,6 +11,10 @@ import java.util.concurrent.ConcurrentHashMap
 object ProviderHealthRegistry {
     const val COOLING_DOWN_ERROR = "Cooling down"
 
+    /** When false, cooldown state is kept for diagnostics but providers are always queried. */
+    @Volatile
+    var backoffEnabled: Boolean = true
+
     private const val BASE_COOLDOWN_MS = 30_000L
     private const val RATE_LIMIT_COOLDOWN_MS = 120_000L
     private const val MAX_COOLDOWN_MS = 300_000L
@@ -72,7 +76,7 @@ object ProviderHealthRegistry {
             state.consecutiveFailures++
             val base = if (isRateLimit(message)) RATE_LIMIT_COOLDOWN_MS else BASE_COOLDOWN_MS
             val cooldown = (base * state.consecutiveFailures).coerceAtMost(MAX_COOLDOWN_MS)
-            state.cooldownUntil = SystemClock.elapsedRealtime() + cooldown
+            state.cooldownUntil = if (backoffEnabled) SystemClock.elapsedRealtime() + cooldown else 0L
             state.lastError = message
             if (latencyMs > 0) state.lastLatencyMs = latencyMs
         }
@@ -85,7 +89,8 @@ object ProviderHealthRegistry {
         }
     }
 
-    fun isCoolingDown(provider: Providers): Boolean = cooldownRemainingMs(provider) > 0L
+    fun isCoolingDown(provider: Providers): Boolean =
+        backoffEnabled && cooldownRemainingMs(provider) > 0L
 
     fun resetCooldowns() {
         states.values.forEach { state ->

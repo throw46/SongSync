@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -27,6 +28,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import pl.lambada.songsync.R
 import pl.lambada.songsync.data.UserSettingsController
 import pl.lambada.songsync.data.remote.lyrics_providers.LyricsProviderService
@@ -50,10 +53,16 @@ class HomeViewModel(
 ) : ViewModel() {
     var cachedSongs: List<Song>? = null
     private var batchDownloadJob: Job? = null
-    private var lyricsStatusJob: Job? = null
 
-    /** filePath -> whether lyrics exist at the current destination (embedded or sibling .lrc). */
-    var songHasLyrics by mutableStateOf<Map<String, Boolean>>(emptyMap())
+    /**
+     * key (destination mode + filePath) -> whether lyrics exist. Populated lazily only for rows
+     * that are actually composed, so 10k-song libraries do not get scanned up front.
+     */
+    val songHasLyrics = mutableStateMapOf<String, Boolean>()
+    private val pendingLyricsStatus = mutableMapOf<String, Int>()
+    private var lyricsStatusGeneration = 0
+    private val embeddedStatusSemaphore = Semaphore(2)
+    private val lrcStatusSemaphore = Semaphore(8)
     val selectedSongs = mutableStateListOf<String>()
     var allSongs by mutableStateOf<List<Song>?>(null)
 
@@ -118,22 +127,47 @@ class HomeViewModel(
 
     fun updateAllSongs(context: Context, sortBy: SortValues, sortOrder: SortOrders) = viewModelScope.launch(Dispatchers.IO) {
         allSongs = getAllSongs(context, sortBy, sortOrder)
-        refreshLyricsStatus(context)
+        refreshLyricsStatus()
     }
 
-    /** Recomputes the per-row "has lyrics" badge on a background thread; safe to call repeatedly. */
-    fun refreshLyricsStatus(context: Context) {
-        val songs = cachedSongs ?: allSongs ?: return
+    fun lyricsStatusKey(path: String): String =
+        (if (userSettingsController.embedLyricsIntoFiles) "e|" else "l|") + path
+
+    /** Invalidates cached row badges; visible rows re-probe lazily instead of scanning every file. */
+    fun refreshLyricsStatus() {
+        lyricsStatusGeneration++
+        pendingLyricsStatus.clear()
+        songHasLyrics.clear()
+    }
+
+    /**
+     * Probes one song for its lyrics badge, deduplicated and throttled by a small semaphore.
+     * Called from a row's LaunchedEffect, so scrolling away cancels a queued probe and only rows
+     * the user actually views are checked.
+     */
+    suspend fun probeLyricsStatus(context: Context, filePath: String) {
+        if (!userSettingsController.showLyricsStatus) return
+        val key = lyricsStatusKey(filePath)
+        if (songHasLyrics.containsKey(key)) return
+        val generation = lyricsStatusGeneration
+        if (pendingLyricsStatus[key] == generation) return
+        pendingLyricsStatus[key] = generation
         val embedded = userSettingsController.embedLyricsIntoFiles
         val appContext = context.applicationContext
-        lyricsStatusJob?.cancel()
-        lyricsStatusJob = viewModelScope.launch {
-            val status = withContext(Dispatchers.IO) {
-                songs.mapNotNull { song ->
-                    song.filePath?.let { path -> path to hasLyricsForSong(appContext, path, embedded) }
-                }.toMap()
+        try {
+            val hasLyrics = withContext(Dispatchers.IO) {
+                val semaphore = if (embedded) embeddedStatusSemaphore else lrcStatusSemaphore
+                semaphore.withPermit {
+                    hasLyricsForSong(appContext, filePath, embedded)
+                }
             }
-            songHasLyrics = status
+            if (generation == lyricsStatusGeneration) {
+                songHasLyrics[key] = hasLyrics
+            }
+        } finally {
+            if (pendingLyricsStatus[key] == generation) {
+                pendingLyricsStatus.remove(key)
+            }
         }
     }
 
@@ -151,6 +185,7 @@ class HomeViewModel(
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.DATA,
                 MediaStore.Audio.Media.ALBUM_ID,
+                MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.DURATION,
             )
             val sortOrder = sortBy.name + " " + sortOrder.queryName
@@ -173,6 +208,7 @@ class HomeViewModel(
                 val titleColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
                 val artistColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val albumIdColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val albumColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val pathColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
                 val durationColumn = it.getColumnIndex(MediaStore.Audio.Media.DURATION)
 
@@ -184,6 +220,9 @@ class HomeViewModel(
                         if (str == "<unknown>") null else str
                     }
                     val albumId = it.getLong(albumIdColumn)
+                    val albumName = it.getString(albumColumn)?.let { str ->
+                        if (str == "<unknown>") null else str
+                    }
                     val filePath = it.getString(pathColumn)
                     val durationMs = if (durationColumn >= 0) {
                         it.getLong(durationColumn).takeIf { duration -> duration > 0 }
@@ -196,7 +235,15 @@ class HomeViewModel(
                         albumId
                     )
 
-                    val song = Song(title, artist, imgUri, filePath, durationMs)
+                    val song = Song(
+                        title = title,
+                        artist = artist,
+                        imgUri = imgUri,
+                        filePath = filePath,
+                        durationMs = durationMs,
+                        albumId = albumId.takeIf { it > 0L },
+                        albumName = albumName,
+                    )
                     songs.add(song)
                 }
             }
@@ -224,7 +271,8 @@ class HomeViewModel(
 
             val results = data.filter {
                 it.title?.contains(query, ignoreCase = true) == true ||
-                it.artist?.contains(query, ignoreCase = true) == true
+                it.artist?.contains(query, ignoreCase = true) == true ||
+                it.albumName?.contains(query, ignoreCase = true) == true
             }
 
             _searchResults.value = results
@@ -306,6 +354,29 @@ class HomeViewModel(
         val newSelectedSongs = displaySongs.filter { it.filePath !in selectedSongs }
         selectedSongs.clear()
         selectedSongs.addAll(newSelectedSongs.mapNotNull { it.filePath })
+    }
+
+    /** The album of the single selected song, if it has usable album metadata. */
+    fun selectedAlbum(): Song? {
+        if (selectedSongs.size != 1) return null
+        val path = selectedSongs.first()
+        val song = displaySongs.firstOrNull { it.filePath == path }
+            ?: (cachedSongs ?: allSongs)?.firstOrNull { it.filePath == path }
+        return song?.takeIf { it.albumId != null }
+    }
+
+    /** Selects every library song sharing [albumId], independent of the current search/filter. */
+    fun selectAlbumSongs(albumId: Long) {
+        val songs = cachedSongs ?: allSongs ?: return
+        val albumPaths = songs.asSequence()
+            .filter { it.albumId == albumId }
+            .mapNotNull { it.filePath }
+            .toList()
+        if (albumPaths.isEmpty()) return
+        selectedSongs.clear()
+        selectedSongs.addAll(albumPaths)
+        showSearch = false
+        showingSearch = false
     }
 
     fun selectAllDisplayingSongs() = viewModelScope.launch {

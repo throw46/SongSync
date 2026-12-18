@@ -3,8 +3,18 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
-## Implemented (as of versionCode 440)
+## Implemented (as of versionCode 441)
 
+- **Lazy lyrics-status + toggles (v441)**: row status badges are no longer computed for every
+  song on load. Each row probes once only when it scrolls into view (deduplicated, 2 concurrent
+  TagLib reads for embedded mode / 8 for `.lrc` mode) and results are cached in memory. New
+  Settings toggle **Lyrics status icons** (default on) can disable the icons entirely.
+  New Settings toggle **Provider backoff** (default on) can disable all provider cooldowns for
+  cases where a provider is wrongly skipped.
+- **Album selection (v441)**: `Song` now carries `albumId` / `albumName` from MediaStore (no
+  extra file scan). Long-press one song, open the selection-mode overflow and choose
+  "Select album: …" to select every library song with that album id. Search also matches album
+  names now.
 - **Consistent lyrics-status UI**: song rows show a lyrics-present/missing icon using the same
   destination check as batch skip (embedded `LYRICS` when embedding, otherwise non-empty sibling
   `.lrc`). The "Only show songs without LRC file lyrics" filter uses the same check and now

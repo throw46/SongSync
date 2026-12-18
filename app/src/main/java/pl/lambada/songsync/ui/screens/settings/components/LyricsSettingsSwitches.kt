@@ -40,6 +40,26 @@ fun MatchDurationSwitch(selected: Boolean, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
+fun ShowLyricsStatusSwitch(selected: Boolean, onToggle: (Boolean) -> Unit) {
+    SwitchItem(
+        label = stringResource(id = R.string.show_lyrics_status),
+        description = stringResource(id = R.string.show_lyrics_status_summary),
+        selected = selected,
+        onClick = { onToggle(!selected) }
+    )
+}
+
+@Composable
+fun ProviderBackoffSwitch(selected: Boolean, onToggle: (Boolean) -> Unit) {
+    SwitchItem(
+        label = stringResource(id = R.string.provider_backoff),
+        description = stringResource(id = R.string.provider_backoff_summary),
+        selected = selected,
+        onClick = { onToggle(!selected) }
+    )
+}
+
+@Composable
 fun BackupsEntry(onClick: () -> Unit) {
     Card(
         modifier = Modifier

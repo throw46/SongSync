@@ -71,7 +71,10 @@ fun ProviderHealthDialog(onDismiss: () -> Unit) {
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    text = stringResource(R.string.provider_health_note),
+                    text = stringResource(
+                        if (ProviderHealthRegistry.backoffEnabled) R.string.provider_health_note
+                        else R.string.provider_backoff_disabled_note
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

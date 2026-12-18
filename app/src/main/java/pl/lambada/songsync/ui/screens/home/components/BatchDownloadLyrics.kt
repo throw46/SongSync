@@ -83,14 +83,14 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
                     if (uiState == UiState.Pending) {
                         batchId = completedBatchId
                         uiState = UiState.Done
-                        viewModel.refreshLyricsStatus(context)
+                        viewModel.refreshLyricsStatus()
                     }
                 },
                 onRateLimitReached = {
                     if (uiState == UiState.Pending) {
                         uiState = UiState.RateLimited
                         viewModel.cancelBatchDownload()
-                        viewModel.refreshLyricsStatus(context)
+                        viewModel.refreshLyricsStatus()
                     }
                 },
                 onFailedSong = { failedSong ->
@@ -148,7 +148,7 @@ fun BatchDownloadLyrics(viewModel: HomeViewModel, onDone: () -> Unit) {
                 onCancel = {
                     uiState = UiState.Cancelled
                     viewModel.cancelBatchDownload()
-                    viewModel.refreshLyricsStatus(context)
+                    viewModel.refreshLyricsStatus()
                 },
                 disableMarquee = viewModel.userSettingsController.disableMarquee
             )

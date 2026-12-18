@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import pl.lambada.songsync.domain.model.SortOrders
 import pl.lambada.songsync.domain.model.SortValues
 import pl.lambada.songsync.util.Providers
+import pl.lambada.songsync.util.ProviderHealthRegistry
 import pl.lambada.songsync.util.get
 import pl.lambada.songsync.util.set
 
@@ -65,6 +66,12 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
         private set
 
     var showPath by mutableStateOf(dataStore.get(showPathKey, false))
+        private set
+
+    var showLyricsStatus by mutableStateOf(dataStore.get(showLyricsStatusKey, true))
+        private set
+
+    var providerBackoffEnabled by mutableStateOf(dataStore.get(providerBackoffKey, true))
         private set
 
     var directlyModifyTimestamps by mutableStateOf(dataStore.get(directlyModifyTimestampsKey, true))
@@ -157,6 +164,18 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
         showPath = to
     }
 
+    fun updateShowLyricsStatus(to: Boolean) {
+        dataStore.set(showLyricsStatusKey, to)
+        showLyricsStatus = to
+    }
+
+    fun updateProviderBackoffEnabled(to: Boolean) {
+        dataStore.set(providerBackoffKey, to)
+        providerBackoffEnabled = to
+        ProviderHealthRegistry.backoffEnabled = to
+        if (!to) ProviderHealthRegistry.resetCooldowns()
+    }
+
     fun updateDirectlyModifyTimestamps(to: Boolean) {
         dataStore.set(directlyModifyTimestampsKey, to)
         directlyModifyTimestamps = to
@@ -170,6 +189,10 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
     fun updateSortBy(to: SortValues) {
         dataStore.set(sortByKey, to.name)
         sortBy = to
+    }
+
+    init {
+        ProviderHealthRegistry.backoffEnabled = providerBackoffEnabled
     }
 }
 
@@ -188,6 +211,8 @@ private val disableMarqueeKey = booleanPreferencesKey("marquee_disable")
 private val pureBlackKey = booleanPreferencesKey("pure_black")
 private val sdCardPathKey = stringPreferencesKey("sd_card_path")
 private val showPathKey = booleanPreferencesKey("show_path")
+private val showLyricsStatusKey = booleanPreferencesKey("show_lyrics_status")
+private val providerBackoffKey = booleanPreferencesKey("provider_backoff_enabled")
 private val sortOrderKey = stringPreferencesKey("sort_order")
 private val sortByKey = stringPreferencesKey("sort_by")
 private val directlyModifyTimestampsKey = booleanPreferencesKey("directly_modify_timestamps")

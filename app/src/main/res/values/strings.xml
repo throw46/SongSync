@@ -241,4 +241,11 @@
     <string name="pause_preview">Pause preview</string>
     <string name="preview_offset_minus">-0.1s</string>
     <string name="preview_offset_plus">+0.1s</string>
+    <string name="select_album_named">Select album: %1$s</string>
+    <string name="unknown_album">Unknown album</string>
+    <string name="show_lyrics_status">Lyrics status icons</string>
+    <string name="show_lyrics_status_summary">Show whether each visible song has lyrics. Checks run only as rows scroll into view; turn off if scrolling or battery is a concern.</string>
+    <string name="provider_backoff">Provider backoff</string>
+    <string name="provider_backoff_summary">Temporarily skip providers that recently failed or were rate-limited. Turn off to always try every provider.</string>
+    <string name="provider_backoff_disabled_note">Provider backoff is currently off; cooldowns are not applied.</string>
 </resources>

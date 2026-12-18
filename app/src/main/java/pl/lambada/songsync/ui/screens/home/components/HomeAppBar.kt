@@ -41,6 +41,8 @@ fun HomeAppBar(
     onSelectAllSongsRequest: () -> Unit,
     onInvertSongSelectionRequest: () -> Unit,
     onSelectMissingSongsRequest: () -> Unit,
+    selectedAlbumName: String? = null,
+    onSelectAlbumRequest: () -> Unit = {},
     cachedSize: Int,
 ) {
     MediumTopAppBar(
@@ -129,6 +131,20 @@ fun HomeAppBar(
                             expanded = false
                         }
                     )
+                    if (selectedAlbumName != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.select_album_named, selectedAlbumName),
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
+                            },
+                            onClick = {
+                                onSelectAlbumRequest()
+                                expanded = false
+                            }
+                        )
+                    }
                 }
             } else {
                 HomeTopAppBarDropDown(

@@ -42,6 +42,8 @@ import pl.lambada.songsync.ui.screens.settings.components.CacheManagementDialog
 import pl.lambada.songsync.ui.screens.settings.components.ProviderHealthDialog
 import pl.lambada.songsync.ui.screens.settings.components.ProviderHealthEntry
 import pl.lambada.songsync.ui.screens.settings.components.MatchDurationSwitch
+import pl.lambada.songsync.ui.screens.settings.components.ProviderBackoffSwitch
+import pl.lambada.songsync.ui.screens.settings.components.ShowLyricsStatusSwitch
 import pl.lambada.songsync.ui.screens.settings.components.MarqueeSwitch
 import pl.lambada.songsync.ui.screens.settings.components.MultiPersonSwitch
 import pl.lambada.songsync.ui.screens.settings.components.PureBlackThemeSwitch
@@ -134,6 +136,12 @@ fun SettingsScreen(
                     onToggle = { userSettingsController.updateShowPath(it) }
                 )
             }
+            item {
+                ShowLyricsStatusSwitch(
+                    selected = userSettingsController.showLyricsStatus,
+                    onToggle = { userSettingsController.updateShowLyricsStatus(it) }
+                )
+            }
 
             item { SettingsHeadLabel(label = stringResource(id = R.string.provider)) }
             item {
@@ -176,6 +184,12 @@ fun SettingsScreen(
                 MatchDurationSwitch(
                     selected = userSettingsController.matchByDuration,
                     onToggle = { userSettingsController.updateMatchByDuration(it) }
+                )
+            }
+            item {
+                ProviderBackoffSwitch(
+                    selected = userSettingsController.providerBackoffEnabled,
+                    onToggle = { userSettingsController.updateProviderBackoffEnabled(it) }
                 )
             }
 
