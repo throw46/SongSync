@@ -96,28 +96,29 @@ fun SharedTransitionScope.SuccessContent(
             when (it) {
                 LyricsFetchState.NotSubmitted -> { /* nothing */ }
 
-                is LyricsFetchState.Success -> LyricsSuccessContent(
-                    lyrics = it.lyrics.let {
-                        if (offset != 0 && directOffset) {
-                            applyOffsetToLyrics(it, offset)
-                        } else {
-                            it
-                        }
-                    },
-                    previewLyrics = applyOffsetToLyrics(it.lyrics, offset),
-                    audioFilePath = audioFilePath,
-                    offset = offset,
-                    onSetOffset = onSetOffset,
-                    onSaveLyrics = { onSaveLyrics(it.lyrics) },
-                    onEmbedLyrics = { onEmbedLyrics(it.lyrics) },
-                    onCopyLyrics = { onCopyLyrics(it.lyrics) },
-                    onLanguageSelected = { language ->
-                        onLanguageSelected(result.musixmatchID, language)
-                    },
-                    availableLanguages = result.availableLanguages,
-                    currentLanguage = result.currentLanguage,
-                    originalLanguage = result.originalLanguage,
-                )
+                is LyricsFetchState.Success -> {
+                    val offsetLyrics = if (offset != 0) {
+                        applyOffsetToLyrics(it.lyrics, offset)
+                    } else {
+                        it.lyrics
+                    }
+                    LyricsSuccessContent(
+                        lyrics = if (directOffset) offsetLyrics else it.lyrics,
+                        previewLyrics = offsetLyrics,
+                        audioFilePath = audioFilePath,
+                        offset = offset,
+                        onSetOffset = onSetOffset,
+                        onSaveLyrics = { onSaveLyrics(it.lyrics) },
+                        onEmbedLyrics = { onEmbedLyrics(it.lyrics) },
+                        onCopyLyrics = { onCopyLyrics(offsetLyrics) },
+                        onLanguageSelected = { language ->
+                            onLanguageSelected(result.musixmatchID, language)
+                        },
+                        availableLanguages = result.availableLanguages,
+                        currentLanguage = result.currentLanguage,
+                        originalLanguage = result.originalLanguage,
+                    )
+                }
 
                 is LyricsFetchState.Failed -> Text(stringResource(R.string.this_track_has_no_lyrics))
 

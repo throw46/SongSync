@@ -3,8 +3,11 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
-## Implemented (as of versionCode 441)
+## Implemented (as of versionCode 442)
 
+- **Copy lyrics respects offset (v442)**: the clipboard button now copies the effective
+  timed lyrics after the current offset is applied (e.g. `00:06.000` with `-2s` copies as
+  `00:04.000`), matching preview/save behavior.
 - **Lazy lyrics-status + toggles (v441)**: row status badges are no longer computed for every
   song on load. Each row probes once only when it scrolls into view (deduplicated, 2 concurrent
   TagLib reads for embedded mode / 8 for `.lrc` mode) and results are cached in memory. New
