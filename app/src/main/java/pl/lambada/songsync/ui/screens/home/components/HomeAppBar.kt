@@ -38,6 +38,7 @@ fun HomeAppBar(
     onNavigateToSettingsSectionRequest: () -> Unit,
     onProviderSelectRequest: (Providers) -> Unit,
     onBatchDownloadRequest: () -> Unit,
+    onEmbedLrcFilesRequest: () -> Unit,
     onSelectAllSongsRequest: () -> Unit,
     onInvertSongSelectionRequest: () -> Unit,
     onSelectMissingSongsRequest: () -> Unit,
@@ -121,6 +122,18 @@ fun HomeAppBar(
                     DropdownMenuItem(
                         text = {
                             Text(
+                                text = stringResource(R.string.embed_lrc_files),
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                        },
+                        onClick = {
+                            onEmbedLrcFilesRequest()
+                            expanded = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
                                 text = stringResource(R.string.select_missing_lyrics),
                                 modifier = Modifier.padding(horizontal = 6.dp),
                             )
@@ -152,6 +165,7 @@ fun HomeAppBar(
                     selectedProvider = selectedProvider,
                     onProviderSelectRequest = onProviderSelectRequest,
                     onBatchDownloadRequest = onBatchDownloadRequest,
+                    onEmbedLrcFilesRequest = onEmbedLrcFilesRequest,
                     onSelectMissingSongsRequest = onSelectMissingSongsRequest,
                 )
             }

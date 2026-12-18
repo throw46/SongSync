@@ -54,6 +54,7 @@ import pl.lambada.songsync.domain.model.Song
 import pl.lambada.songsync.ui.LyricsFetchScreen
 import pl.lambada.songsync.ui.ScreenSettings
 import pl.lambada.songsync.ui.screens.home.components.BatchDownloadLyrics
+import pl.lambada.songsync.ui.screens.home.components.EmbedLrcFilesDialog
 import pl.lambada.songsync.ui.screens.home.components.FilterAndSongCount
 import pl.lambada.songsync.ui.screens.home.components.FiltersDialog
 import pl.lambada.songsync.ui.screens.home.components.HomeAppBar
@@ -62,6 +63,7 @@ import pl.lambada.songsync.ui.screens.home.components.HomeSearchThing
 import pl.lambada.songsync.ui.screens.home.components.SongItem
 import pl.lambada.songsync.ui.screens.home.components.SortDialog
 import pl.lambada.songsync.ui.screens.home.components.StorageAccessBanner
+import pl.lambada.songsync.util.LyricsLocation
 import pl.lambada.songsync.util.ext.BackPressHandler
 import pl.lambada.songsync.util.ext.lowercaseWithLocale
 import pl.lambada.songsync.util.hasAllFilesAccess
@@ -82,6 +84,7 @@ fun HomeScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var isBatchDownload by remember { mutableStateOf(false) }
+    var embedLrcRequest by remember { mutableStateOf<List<Song>?>(null) }
     val context = LocalContext.current
     var hasStorageAccess by remember { mutableStateOf(context.hasAllFilesAccess()) }
 
@@ -153,6 +156,14 @@ fun HomeScreen(
                     onNavigateToSettingsSectionRequest = { navController.navigate(ScreenSettings) },
                     onProviderSelectRequest = viewModel.userSettingsController::updateSelectedProviders,
                     onBatchDownloadRequest = { isBatchDownload = true },
+                    onEmbedLrcFilesRequest = {
+                        val songs = if (viewModel.selectedSongs.isNotEmpty()) {
+                            viewModel.selectedSongObjects()
+                        } else {
+                            viewModel.allSongs.orEmpty()
+                        }
+                        if (songs.isNotEmpty()) embedLrcRequest = songs
+                    },
                     selectedProvider = viewModel.userSettingsController.selectedProvider,
                     onSelectAllSongsRequest = viewModel::selectAllDisplayingSongs,
                     onInvertSongSelectionRequest = viewModel::invertSongSelection,
@@ -204,6 +215,14 @@ fun HomeScreen(
                     animatedVisibilityScope = animatedVisibilityScope
                 )
         }
+    }
+
+    embedLrcRequest?.let { songs ->
+        EmbedLrcFilesDialog(
+            viewModel = viewModel,
+            songs = songs,
+            onDone = { embedLrcRequest = null }
+        )
     }
 }
 
@@ -348,12 +367,11 @@ fun HomeScreenLoaded(
             item {
                 if (viewModel.playingSongTitle.isNotEmpty()) {
                     val nowPlayingStatusPath = viewModel.playingSongFilePath.removeSuffix(".nowplaying")
-                    val statusKey = if (nowPlayingStatusPath.isNotEmpty()) {
-                        viewModel.lyricsStatusKey(nowPlayingStatusPath)
+                    val lyricsLocation = if (nowPlayingStatusPath.isNotEmpty()) {
+                        viewModel.songLyricsLocation[nowPlayingStatusPath]
                     } else null
-                    val hasLyrics = statusKey?.let { viewModel.songHasLyrics[it] }
-                    LaunchedEffect(statusKey, showLyricsStatus, hasLyrics == null) {
-                        if (showLyricsStatus && statusKey != null && hasLyrics == null) {
+                    LaunchedEffect(nowPlayingStatusPath, showLyricsStatus, lyricsLocation == null) {
+                        if (showLyricsStatus && nowPlayingStatusPath.isNotEmpty() && lyricsLocation == null) {
                             viewModel.probeLyricsStatus(context, nowPlayingStatusPath)
                         }
                     }
@@ -386,7 +404,7 @@ fun HomeScreenLoaded(
                         animatedVisibilityScope = animatedVisibilityScope,
                         disableMarquee = viewModel.userSettingsController.disableMarquee,
                         showPath = viewModel.userSettingsController.showPath,
-                        hasLyrics = if (showLyricsStatus) hasLyrics else null
+                        lyricsLocation = if (showLyricsStatus) lyricsLocation else null
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     HorizontalDivider()
@@ -397,10 +415,9 @@ fun HomeScreenLoaded(
                 val song = viewModel.displaySongs[index]
                 val statusPath = song.filePath
                     ?: error("a song in the list of files did not have a file path")
-                val statusKey = viewModel.lyricsStatusKey(statusPath)
-                val hasLyrics = viewModel.songHasLyrics[statusKey]
-                LaunchedEffect(statusKey, showLyricsStatus, hasLyrics == null) {
-                    if (showLyricsStatus && hasLyrics == null) {
+                val lyricsLocation = viewModel.songLyricsLocation[statusPath]
+                LaunchedEffect(statusPath, showLyricsStatus, lyricsLocation == null) {
+                    if (showLyricsStatus && lyricsLocation == null) {
                         viewModel.probeLyricsStatus(context, statusPath)
                     }
                 }
@@ -428,7 +445,7 @@ fun HomeScreenLoaded(
                     animatedVisibilityScope = animatedVisibilityScope,
                     disableMarquee = viewModel.userSettingsController.disableMarquee,
                     showPath = viewModel.userSettingsController.showPath,
-                    hasLyrics = if (showLyricsStatus) hasLyrics else null
+                    lyricsLocation = if (showLyricsStatus) lyricsLocation else null
                 )
             }
 

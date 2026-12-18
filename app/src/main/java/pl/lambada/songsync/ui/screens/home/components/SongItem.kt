@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.contentColorFor
@@ -41,6 +43,7 @@ import coil.request.ImageRequest
 import pl.lambada.songsync.R
 import pl.lambada.songsync.domain.model.Song
 import pl.lambada.songsync.ui.components.AnimatedText
+import pl.lambada.songsync.util.LyricsLocation
 
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
@@ -56,7 +59,7 @@ fun SongItem(
     animatedVisibilityScope: AnimatedVisibilityScope,
     disableMarquee: Boolean = true,
     showPath: Boolean,
-    hasLyrics: Boolean? = null,
+    lyricsLocation: LyricsLocation? = null,
 ) {
     val context = LocalContext.current
     // rememberAsyncImagePainter does not infer a decode size from the layout: without size(216) a
@@ -140,19 +143,8 @@ fun SongItem(
                             )
                         )
                     }
-                    if (hasLyrics != null) {
-                        Icon(
-                            imageVector = if (hasLyrics) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
-                            contentDescription = stringResource(
-                                if (hasLyrics) R.string.lyrics_available else R.string.lyrics_missing
-                            ),
-                            tint = if (hasLyrics) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .padding(start = 8.dp)
-                                .size(20.dp)
-                        )
+                    lyricsLocation?.let { location ->
+                        LyricsLocationIcons(location)
                     }
                 }
                 if (showPath) {
@@ -168,6 +160,57 @@ fun SongItem(
                         )
                     )
                 }
+            }
+        }
+    }
+}
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.LyricsLocationIcons(location: LyricsLocation) {
+    val base = Modifier
+        .align(Alignment.CenterVertically)
+        .padding(start = 8.dp)
+    when (location) {
+        LyricsLocation.NONE -> {
+            Icon(
+                imageVector = Icons.Filled.ErrorOutline,
+                contentDescription = stringResource(R.string.lyrics_missing),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = base.size(20.dp)
+            )
+        }
+        LyricsLocation.LRC_ONLY -> {
+            Icon(
+                imageVector = Icons.Filled.Description,
+                contentDescription = stringResource(R.string.lyrics_location_lrc_only),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = base.size(20.dp)
+            )
+        }
+        LyricsLocation.EMBEDDED_ONLY -> {
+            Icon(
+                imageVector = Icons.Filled.Subtitles,
+                contentDescription = stringResource(R.string.lyrics_location_embedded_only),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = base.size(20.dp)
+            )
+        }
+        LyricsLocation.BOTH -> {
+            Row(
+                modifier = base,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Description,
+                    contentDescription = stringResource(R.string.lyrics_location_both),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Icon(
+                    imageVector = Icons.Filled.Subtitles,
+                    contentDescription = stringResource(R.string.lyrics_location_both),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

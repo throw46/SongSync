@@ -3,6 +3,27 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
+# Implemented (as of versionCode 443)
+
+- **Lyrics location badges + LRC embedding tool (v443)**:
+  - Row badges now distinguish four states: no lyrics (warning icon), `.lrc` only
+    (document icon), embedded only (subtitles icon), and both (both icons). Badges are
+    detected together in one lazy probe per visible row (semaphore 2) instead of checking
+    only the current mode's destination.
+  - Home overflow and selection overflow add **Embed LRC files** / **Embed LRC files (all
+    songs)**. For each song with a non-empty sibling `.lrc`, the `.lrc` text is written to
+    the embedded `LYRICS` tag. If the song had no embedded lyrics beforehand, the `.lrc`
+    is deleted (controlled by the persisted "Delete .lrc after embedding" switch, default
+    on); if embedded lyrics already existed, the `.lrc` is kept so there is no duplicate.
+  - Every conversion writes normal backups (embedded old value/new value and, when
+    removed, the `.lrc` text) regardless of the backup setting, so the completion dialog
+    can undo the whole batch. Conversion batches are labeled in Settings → Backups, with
+    removed `.lrc` entries labeled "Removed .lrc file". Safety backups protect undo.
+  - Read failures abort that song (nothing deleted); `.lrc` deletion is only attempted
+    after its backup is committed. Progress reports Removed .lrc / Kept .lrc / Skipped /
+    Failed; Cancel stops after the current song and committed songs remain undoable in
+    Backups.
+
 ## Implemented (as of versionCode 442)
 
 - **Copy lyrics respects offset (v442)**: the clipboard button now copies the effective

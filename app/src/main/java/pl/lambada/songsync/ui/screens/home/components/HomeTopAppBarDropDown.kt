@@ -33,6 +33,7 @@ fun HomeTopAppBarDropDown(
     selectedProvider: Providers,
     onProviderSelectRequest: (Providers) -> Unit,
     onBatchDownloadRequest: () -> Unit,
+    onEmbedLrcFilesRequest: () -> Unit,
     onSelectMissingSongsRequest: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -82,6 +83,10 @@ fun HomeTopAppBarDropDown(
                         expanded = false
                         onBatchDownloadRequest()
                     },
+                    onEmbedLrcFilesRequest = {
+                        expanded = false
+                        onEmbedLrcFilesRequest()
+                    },
                     onNavigateToSettingsSectionRequest = {
                         expanded = false
                         onNavigateToSettingsSectionRequest()
@@ -99,6 +104,7 @@ fun HomeTopAppBarDropDown(
 fun HomeDropdownContent(
     onExpandProviders: () -> Unit,
     onBatchDownloadRequest: () -> Unit,
+    onEmbedLrcFilesRequest: () -> Unit,
     onNavigateToSettingsSectionRequest: () -> Unit,
     onSelectMissingSongsRequest: () -> Unit,
 ) = Column {
@@ -125,6 +131,15 @@ fun HomeDropdownContent(
             )
         },
         onClick = onBatchDownloadRequest
+    )
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = stringResource(R.string.embed_lrc_files_all),
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+        },
+        onClick = onEmbedLrcFilesRequest
     )
     DropdownMenuItem(
         text = {

@@ -191,10 +191,12 @@ fun BackupsScreen(
                     }
                     val isSingle = batchId.startsWith(LyricsBackupManager.SINGLE_BATCH_PREFIX)
                     val isRestoreSafety = batchId.startsWith(LyricsBackupManager.RESTORE_SAFETY_PREFIX)
+                    val isConversion = batchId.startsWith(LyricsBackupManager.CONVERSION_BATCH_PREFIX)
                     val title = when {
                         isSingle -> first.songTitle?.takeIf { it.isNotBlank() }
                             ?: first.songPath.substringAfterLast('/')
                         isRestoreSafety -> stringResource(R.string.restore_safety_batch_title, dateText)
+                        isConversion -> stringResource(R.string.conversion_batch_title, dateText)
                         else -> stringResource(R.string.backup_batch_title, dateText)
                     }
                     val subtitle = if (isSingle) {
@@ -205,17 +207,13 @@ fun BackupsScreen(
                                     LyricsBackupMode.EMBEDDED -> R.string.backup_mode_embedded
                                 }
                             ) + " • " +
-                            stringResource(
-                                when (first.action) {
-                                    LyricsBackupAction.REPLACED -> R.string.backup_action_replace
-                                    LyricsBackupAction.CREATED -> R.string.backup_action_created
-                                }
-                            )
+                            backupActionText(first)
                     } else {
+                        val songsCount = batchEntries.map { it.songPath }.distinct().size
                         pluralStringResource(
                             R.plurals.songs_count,
-                            batchEntries.size,
-                            batchEntries.size
+                            songsCount,
+                            songsCount
                         )
                     }
                     Card(
@@ -458,12 +456,7 @@ private fun BackupEntryRow(
                             LyricsBackupMode.LRC -> R.string.backup_mode_lrc
                             LyricsBackupMode.EMBEDDED -> R.string.backup_mode_embedded
                         }
-                    ) + " • " + stringResource(
-                        when (entry.action) {
-                            LyricsBackupAction.REPLACED -> R.string.backup_action_replace
-                            LyricsBackupAction.CREATED -> R.string.backup_action_created
-                        }
-                    ),
+                    ) + " • " + backupActionText(entry),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -480,6 +473,15 @@ private fun BackupEntryRow(
         }
     }
 }
+
+@Composable
+private fun backupActionText(entry: LyricsBackupEntry): String = stringResource(
+    when {
+        entry.lrcDeleted -> R.string.backup_action_lrc_deleted
+        entry.action == LyricsBackupAction.REPLACED -> R.string.backup_action_replace
+        else -> R.string.backup_action_created
+    }
+)
 
 private fun combineReports(first: RestoreReport, forced: RestoreReport): RestoreReport =
     RestoreReport(

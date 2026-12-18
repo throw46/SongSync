@@ -37,6 +37,8 @@ data class LyricsBackupEntry(
     val previousContent: String? = null,
     /** SHA-256 of what the save/batch actually wrote, used to detect later edits. */
     val writtenHash: String,
+    /** True for a backup entry recording a `.lrc` file that the operation removed. */
+    val lrcDeleted: Boolean = false,
 )
 
 enum class RestoreOutcome { RESTORED, CHANGED, MISSING, ERROR }
@@ -177,6 +179,9 @@ object LyricsBackupManager {
     /** Batch id prefix for automatic snapshots taken before a restore overwrites something. */
     const val RESTORE_SAFETY_PREFIX = "restore-"
 
+    /** Batch id prefix for "embed existing .lrc files" conversion runs. */
+    const val CONVERSION_BATCH_PREFIX = "convert-"
+
     private val EMPTY_HASH = LyricsBackupStore.sha256("")
 
     /**
@@ -222,6 +227,68 @@ object LyricsBackupManager {
             action = action,
             previousContent = if (action == LyricsBackupAction.REPLACED) previous else null,
             writtenHash = LyricsBackupStore.sha256(writtenContent),
+        )
+        return if (LyricsBackupStore.prepare(context, entry)) entry.id else null
+    }
+
+    /**
+     * Backs up [previousEmbedded] (already read strictly by the caller) before writing the
+     * embedded lyrics [writtenContent]. Avoids a second metadata read deciding whether this is
+     * an overwrite or a new tag.
+     */
+    suspend fun prepareEmbeddedWrite(
+        context: Context,
+        batchId: String,
+        songPath: String,
+        songTitle: String?,
+        artist: String?,
+        previousEmbedded: String?,
+        writtenContent: String,
+    ): String? {
+        val action = if (previousEmbedded != null) {
+            LyricsBackupAction.REPLACED
+        } else {
+            LyricsBackupAction.CREATED
+        }
+        val entry = LyricsBackupEntry(
+            id = UUID.randomUUID().toString(),
+            batchId = batchId,
+            createdAt = System.currentTimeMillis(),
+            songPath = songPath,
+            songTitle = songTitle,
+            artist = artist,
+            mode = LyricsBackupMode.EMBEDDED,
+            action = action,
+            previousContent = if (action == LyricsBackupAction.REPLACED) previousEmbedded else null,
+            writtenHash = LyricsBackupStore.sha256(writtenContent),
+        )
+        return if (LyricsBackupStore.prepare(context, entry)) entry.id else null
+    }
+
+    /**
+     * Records a `.lrc` file that is about to be removed after its text was embedded. Restoring
+     * this entry recreates the old `.lrc`; if a new `.lrc` appeared since, restore asks first.
+     */
+    suspend fun prepareLrcDeletion(
+        context: Context,
+        batchId: String,
+        songPath: String,
+        songTitle: String?,
+        artist: String?,
+        lrcContent: String,
+    ): String? {
+        val entry = LyricsBackupEntry(
+            id = UUID.randomUUID().toString(),
+            batchId = batchId,
+            createdAt = System.currentTimeMillis(),
+            songPath = songPath,
+            songTitle = songTitle,
+            artist = artist,
+            mode = LyricsBackupMode.LRC,
+            action = LyricsBackupAction.REPLACED,
+            previousContent = lrcContent,
+            writtenHash = EMPTY_HASH,
+            lrcDeleted = true,
         )
         return if (LyricsBackupStore.prepare(context, entry)) entry.id else null
     }
@@ -322,12 +389,10 @@ object LyricsBackupManager {
             val currentHash = current?.let(LyricsBackupStore::sha256)
             // A CREATED safety copy with an empty hash represents "there were no lyrics here".
             // Treat that as unchanged so undoing a restore does not need a second confirmation.
-            val unchanged = if (
-                entry.action == LyricsBackupAction.CREATED && entry.writtenHash == EMPTY_HASH
-            ) {
-                true
-            } else {
-                currentHash == entry.writtenHash
+            val unchanged = when {
+                entry.lrcDeleted -> currentHash == null
+                entry.action == LyricsBackupAction.CREATED && entry.writtenHash == EMPTY_HASH -> true
+                else -> currentHash == entry.writtenHash
             }
             val safetyBatch = safetyBatchId
                 ?: "$RESTORE_SAFETY_PREFIX${UUID.randomUUID()}"

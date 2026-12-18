@@ -74,6 +74,9 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
     var providerBackoffEnabled by mutableStateOf(dataStore.get(providerBackoffKey, true))
         private set
 
+    var deleteLrcAfterEmbedding by mutableStateOf(dataStore.get(deleteLrcAfterEmbeddingKey, true))
+        private set
+
     var directlyModifyTimestamps by mutableStateOf(dataStore.get(directlyModifyTimestampsKey, true))
         private set
 
@@ -176,6 +179,11 @@ class UserSettingsController(private val dataStore: DataStore<Preferences>) {
         if (!to) ProviderHealthRegistry.resetCooldowns()
     }
 
+    fun updateDeleteLrcAfterEmbedding(to: Boolean) {
+        dataStore.set(deleteLrcAfterEmbeddingKey, to)
+        deleteLrcAfterEmbedding = to
+    }
+
     fun updateDirectlyModifyTimestamps(to: Boolean) {
         dataStore.set(directlyModifyTimestampsKey, to)
         directlyModifyTimestamps = to
@@ -213,6 +221,7 @@ private val sdCardPathKey = stringPreferencesKey("sd_card_path")
 private val showPathKey = booleanPreferencesKey("show_path")
 private val showLyricsStatusKey = booleanPreferencesKey("show_lyrics_status")
 private val providerBackoffKey = booleanPreferencesKey("provider_backoff_enabled")
+private val deleteLrcAfterEmbeddingKey = booleanPreferencesKey("delete_lrc_after_embedding")
 private val sortOrderKey = stringPreferencesKey("sort_order")
 private val sortByKey = stringPreferencesKey("sort_by")
 private val directlyModifyTimestampsKey = booleanPreferencesKey("directly_modify_timestamps")

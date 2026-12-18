@@ -265,21 +265,57 @@ fun hasExistingLyrics(context: Context, song: Song, embedded: Boolean): Boolean 
     return hasLyricsForSong(context, filePath, embedded)
 }
 
+/** Where a song's lyrics currently live. A song can have both an embedded tag and a `.lrc` file. */
+enum class LyricsLocation { NONE, LRC_ONLY, EMBEDDED_ONLY, BOTH }
+
+/** True when a non-empty sibling `.lrc` file exists next to [filePath]. */
+fun hasLrcFile(filePath: String): Boolean {
+    return try {
+        filePath.toLrcFile()?.let { it.exists() && it.length() > 0 } == true
+    } catch (e: Exception) {
+        Log.e("LyricsUtils", "Error checking .lrc for $filePath: ${e.message}")
+        false
+    }
+}
+
 /**
  * Single source of truth for whether [filePath] already has lyrics at the destination batch mode
  * uses: embedded `LYRICS` tags when [embedded] is true, otherwise a non-empty sibling `.lrc` file.
  * Any read error returns false so callers treat the song as missing lyrics.
  */
 fun hasLyricsForSong(context: Context, filePath: String, embedded: Boolean): Boolean {
+    return if (embedded) {
+        hasEmbeddedLyrics(context, filePath)
+    } else {
+        hasLrcFile(filePath)
+    }
+}
+
+/** Detects both destinations at once, for the row badges and for maintenance operations. */
+fun detectLyricsLocation(context: Context, filePath: String): LyricsLocation {
+    val hasLrc = hasLrcFile(filePath)
+    val hasEmbedded = hasEmbeddedLyrics(context, filePath)
+    return when {
+        hasLrc && hasEmbedded -> LyricsLocation.BOTH
+        hasLrc -> LyricsLocation.LRC_ONLY
+        hasEmbedded -> LyricsLocation.EMBEDDED_ONLY
+        else -> LyricsLocation.NONE
+    }
+}
+
+/**
+ * Strict reader used before destructive conversion: missing tag returns null, but an unreadable
+ * song/metadata throws so callers never mistake a read failure for "no embedded lyrics".
+ */
+fun readEmbeddedLyricsStrict(context: Context, filePath: String): String? {
+    val fd = getFileDescriptorFromPath(context, filePath, "r")
+        ?: throw IllegalStateException("Could not open song file")
     return try {
-        if (embedded) {
-            hasEmbeddedLyrics(context, filePath)
-        } else {
-            filePath.toLrcFile()?.let { it.exists() && it.length() > 0 } == true
-        }
-    } catch (e: Exception) {
-        Log.e("LyricsUtils", "Error checking lyrics for $filePath: ${e.message}")
-        false
+        val metadata = TagLib.getMetadata(fd.dup().detachFd(), false)
+            ?: throw IllegalStateException("Could not read song metadata")
+        metadata.propertyMap["LYRICS"]?.firstOrNull { it.isNotBlank() }
+    } finally {
+        runCatching { fd.close() }
     }
 }
 

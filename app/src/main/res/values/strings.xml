@@ -17,7 +17,7 @@
     <string name="skipped">Skipped: %1$d</string>
     <string name="skip_existing_lyrics">Skip songs that already have lyrics</string>
     <string name="skip_existing_lyrics_description">Skips songs whose lyrics are already at the chosen destination (embedded lyrics or an .lrc file)</string>
-    <string name="lyrics_status_description">Icons on the song list show whether lyrics exist at the current destination (embedded lyrics when embedding is on, otherwise .lrc).</string>
+    <string name="lyrics_status_description">Badges on the song list show where lyrics exist: a document icon for a sibling .lrc file, a subtitles icon for embedded lyrics (both icons when a song has both), and a warning icon when missing.</string>
     <string name="please_do_not_close_the_app_this_may_take_a_while">Please do not close the app, this may take a while</string>
     <string name="download_complete">Download complete</string>
     <string name="success">Success: %1$d</string>
@@ -222,6 +222,23 @@
     <string name="restore_report_body">Restored: %1$d\nSkipped (changed): %2$d\nMissing song files: %3$d\nFailed: %4$d</string>
     <string name="lyrics_available">Lyrics available</string>
     <string name="lyrics_missing">Missing lyrics</string>
+    <string name="lyrics_location_lrc_only">Lyrics in .lrc file</string>
+    <string name="lyrics_location_embedded_only">Lyrics embedded in file</string>
+    <string name="lyrics_location_both">Lyrics in .lrc file and embedded in file</string>
+    <string name="embed_lrc_files">Embed LRC files</string>
+    <string name="embed_lrc_files_all">Embed LRC files (all songs)</string>
+    <string name="embed_lrc_warning_title">Embed LRC files</string>
+    <plurals name="embed_lrc_warning_message">
+        <item quantity="one">Checks %1$d selected song for a non-empty sibling .lrc file. Songs without one are skipped; the .lrc text is embedded into the song file.</item>
+        <item quantity="other">Checks %1$d selected songs for non-empty sibling .lrc files. Songs without one are skipped; the .lrc text is embedded into the song files.</item>
+    </plurals>
+    <string name="delete_lrc_after_embedding">Delete .lrc after embedding</string>
+    <string name="delete_lrc_after_embedding_description">Only when the song had no embedded lyrics beforehand. If embedded lyrics already existed, the .lrc is kept. Backups are always created so the operation can be undone.</string>
+    <string name="embed_lrc_progress_title">Embedding LRC files…</string>
+    <string name="embed_lrc_progress_summary">Removed .lrc: %1$d\nKept .lrc: %2$d\nSkipped (no .lrc): %3$d\nFailed: %4$d</string>
+    <string name="embed_lrc_done_title">Embed complete</string>
+    <string name="conversion_batch_title">Embed LRC %1$s</string>
+    <string name="backup_action_lrc_deleted">Removed .lrc file</string>
     <string name="select_missing_lyrics">Select missing lyrics</string>
     <string name="retry_failed_songs">Retry failed (%1$d)</string>
     <string name="provider_health">Provider health</string>

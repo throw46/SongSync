@@ -38,7 +38,11 @@ import pl.lambada.songsync.domain.model.SongInfo
 import pl.lambada.songsync.domain.model.SortOrders
 import pl.lambada.songsync.domain.model.SortValues
 import pl.lambada.songsync.services.NotificationListener
+import pl.lambada.songsync.util.LyricsBackupManager
+import pl.lambada.songsync.util.LyricsLocation
+import pl.lambada.songsync.util.detectLyricsLocation
 import pl.lambada.songsync.util.downloadLyrics
+import pl.lambada.songsync.util.embedExistingLrcFiles
 import pl.lambada.songsync.util.ext.toLrcFile
 import pl.lambada.songsync.util.hasLyricsForSong
 import java.io.File
@@ -53,16 +57,16 @@ class HomeViewModel(
 ) : ViewModel() {
     var cachedSongs: List<Song>? = null
     private var batchDownloadJob: Job? = null
+    private var embedLrcJob: Job? = null
 
     /**
-     * key (destination mode + filePath) -> whether lyrics exist. Populated lazily only for rows
-     * that are actually composed, so 10k-song libraries do not get scanned up front.
+     * filePath -> where its lyrics live (`.lrc`, embedded, both, none). Populated lazily only for
+     * rows that are actually composed, so 10k-song libraries do not get scanned up front.
      */
-    val songHasLyrics = mutableStateMapOf<String, Boolean>()
+    val songLyricsLocation = mutableStateMapOf<String, LyricsLocation>()
     private val pendingLyricsStatus = mutableMapOf<String, Int>()
     private var lyricsStatusGeneration = 0
-    private val embeddedStatusSemaphore = Semaphore(2)
-    private val lrcStatusSemaphore = Semaphore(8)
+    private val lyricsStatusSemaphore = Semaphore(2)
     val selectedSongs = mutableStateListOf<String>()
     var allSongs by mutableStateOf<List<Song>?>(null)
 
@@ -130,45 +134,48 @@ class HomeViewModel(
         refreshLyricsStatus()
     }
 
-    fun lyricsStatusKey(path: String): String =
-        (if (userSettingsController.embedLyricsIntoFiles) "e|" else "l|") + path
-
     /** Invalidates cached row badges; visible rows re-probe lazily instead of scanning every file. */
     fun refreshLyricsStatus() {
         lyricsStatusGeneration++
         pendingLyricsStatus.clear()
-        songHasLyrics.clear()
+        songLyricsLocation.clear()
     }
 
     /**
-     * Probes one song for its lyrics badge, deduplicated and throttled by a small semaphore.
-     * Called from a row's LaunchedEffect, so scrolling away cancels a queued probe and only rows
-     * the user actually views are checked.
+     * Probes one song for its lyrics locations (`.lrc` file + embedded tag), deduplicated and
+     * throttled by a small semaphore. Called from a row's LaunchedEffect, so scrolling away
+     * cancels a queued probe and only rows the user actually views are checked.
      */
     suspend fun probeLyricsStatus(context: Context, filePath: String) {
         if (!userSettingsController.showLyricsStatus) return
-        val key = lyricsStatusKey(filePath)
-        if (songHasLyrics.containsKey(key)) return
+        val key = filePath
+        if (songLyricsLocation.containsKey(key)) return
         val generation = lyricsStatusGeneration
         if (pendingLyricsStatus[key] == generation) return
         pendingLyricsStatus[key] = generation
-        val embedded = userSettingsController.embedLyricsIntoFiles
         val appContext = context.applicationContext
         try {
-            val hasLyrics = withContext(Dispatchers.IO) {
-                val semaphore = if (embedded) embeddedStatusSemaphore else lrcStatusSemaphore
-                semaphore.withPermit {
-                    hasLyricsForSong(appContext, filePath, embedded)
+            val location = withContext(Dispatchers.IO) {
+                lyricsStatusSemaphore.withPermit {
+                    detectLyricsLocation(appContext, filePath)
                 }
             }
             if (generation == lyricsStatusGeneration) {
-                songHasLyrics[key] = hasLyrics
+                songLyricsLocation[key] = location
             }
         } finally {
             if (pendingLyricsStatus[key] == generation) {
                 pendingLyricsStatus.remove(key)
             }
         }
+    }
+
+    /** Current library songs selected by path, for selection-mode actions. */
+    fun selectedSongObjects(): List<Song> {
+        if (selectedSongs.isEmpty()) return emptyList()
+        val songs = cachedSongs ?: allSongs ?: return emptyList()
+        val selected = selectedSongs.toSet()
+        return songs.filter { it.filePath in selected }
     }
 
     /**
@@ -465,6 +472,33 @@ class HomeViewModel(
     fun cancelBatchDownload() {
         batchDownloadJob?.cancel()
         batchDownloadJob = null
+    }
+
+    /** Embeds existing sibling `.lrc` files, optionally deleting them when no embedded tag existed. */
+    fun embedLrcFiles(
+        context: Context,
+        songs: List<Song>,
+        onProgressUpdate: (removedLrc: Int, keptLrc: Int, skipped: Int, failed: Int) -> Unit,
+        onComplete: (batchId: String) -> Unit,
+    ) {
+        embedLrcJob?.cancel()
+        embedLrcJob = viewModelScope.launch {
+            val batchId = LyricsBackupManager.CONVERSION_BATCH_PREFIX + System.currentTimeMillis()
+            embedExistingLrcFiles(
+                context = context.applicationContext,
+                songs = songs,
+                batchId = batchId,
+                deleteLrcIfNoEmbedded = userSettingsController.deleteLrcAfterEmbedding,
+                onProgress = onProgressUpdate,
+            )
+            onComplete(batchId)
+        }
+    }
+
+    /** Stops the conversion after the current song; committed songs remain undoable in Backups. */
+    fun cancelEmbedLrcFiles() {
+        embedLrcJob?.cancel()
+        embedLrcJob = null
     }
 
     fun updatePlayingSongInfo(context: Context) = runCatching {
