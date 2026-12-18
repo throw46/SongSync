@@ -488,7 +488,7 @@ class HomeViewModel(
                 context = context.applicationContext,
                 songs = songs,
                 batchId = batchId,
-                deleteLrcIfNoEmbedded = userSettingsController.deleteLrcAfterEmbedding,
+                deleteLrcAfterEmbedding = userSettingsController.deleteLrcAfterEmbedding,
                 onProgress = onProgressUpdate,
             )
             onComplete(batchId)

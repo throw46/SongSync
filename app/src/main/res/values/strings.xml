@@ -233,7 +233,7 @@
         <item quantity="other">Checks %1$d selected songs for non-empty sibling .lrc files. Songs without one are skipped; the .lrc text is embedded into the song files.</item>
     </plurals>
     <string name="delete_lrc_after_embedding">Delete .lrc after embedding</string>
-    <string name="delete_lrc_after_embedding_description">Only when the song had no embedded lyrics beforehand. If embedded lyrics already existed, the .lrc is kept. Backups are always created so the operation can be undone.</string>
+    <string name="delete_lrc_after_embedding_description">Applies to every song converted in this run, even if it already had embedded lyrics. Those existing embedded lyrics are backed up first, then replaced by the .lrc text. Backups are always created so the operation can be undone.</string>
     <string name="embed_lrc_progress_title">Embedding LRC files…</string>
     <string name="embed_lrc_progress_summary">Removed .lrc: %1$d\nKept .lrc: %2$d\nSkipped (no .lrc): %3$d\nFailed: %4$d</string>
     <string name="embed_lrc_done_title">Embed complete</string>

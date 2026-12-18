@@ -14,9 +14,9 @@ enum class LrcConversionOutcome { REMOVED_LRC, KEPT_LRC, SKIPPED, FAILED }
 /**
  * Embeds each selected song's sibling `.lrc` file text into the song's `LYRICS` tag.
  *
- * The `.lrc` file is deleted only when [deleteLrcIfNoEmbedded] is true and the song had no
- * embedded lyrics beforehand, so an existing embedded tag is never silently replaced by a
- * duplicate `.lrc`. If the song already had embedded lyrics, the `.lrc` is kept.
+ * The `.lrc` file is deleted after the embed succeeds when [deleteLrcAfterEmbedding] is true,
+ * regardless of whether the song already had embedded lyrics. Existing embedded lyrics are
+ * backed up first and replaced by the `.lrc` text; otherwise the `.lrc` is kept.
  *
  * Every change is recorded in the normal lyrics backup store under [batchId] before writing,
  * even when the "backup before overwrite" setting is off, so the run can be undone.
@@ -25,7 +25,7 @@ suspend fun embedExistingLrcFiles(
     context: Context,
     songs: List<Song>,
     batchId: String,
-    deleteLrcIfNoEmbedded: Boolean,
+    deleteLrcAfterEmbedding: Boolean,
     onProgress: (removedLrc: Int, keptLrc: Int, skipped: Int, failed: Int) -> Unit,
 ) {
     var removedLrc = 0
@@ -41,7 +41,7 @@ suspend fun embedExistingLrcFiles(
                 context = appContext,
                 song = song,
                 batchId = batchId,
-                deleteLrcIfNoEmbedded = deleteLrcIfNoEmbedded,
+                deleteLrcAfterEmbedding = deleteLrcAfterEmbedding,
             )
         }
         when (outcome) {
@@ -59,7 +59,7 @@ private suspend fun convertSongToEmbedded(
     context: Context,
     song: Song,
     batchId: String,
-    deleteLrcIfNoEmbedded: Boolean,
+    deleteLrcAfterEmbedding: Boolean,
 ): LrcConversionOutcome {
     val songPath = song.filePath ?: return LrcConversionOutcome.SKIPPED
     val lrcFile = songPath.toLrcFile() ?: return LrcConversionOutcome.SKIPPED
@@ -79,7 +79,7 @@ private suspend fun convertSongToEmbedded(
         Log.e("LyricsConversion", "Could not read embedded lyrics for $songPath: ${e.message}")
         return LrcConversionOutcome.FAILED
     }
-    val deleteLrc = deleteLrcIfNoEmbedded && previousEmbedded == null
+    val deleteLrc = deleteLrcAfterEmbedding
 
     val preparedIds = mutableListOf<String>()
     try {

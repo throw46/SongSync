@@ -3,7 +3,15 @@
 Local mod branch maintained alongside `Lambada10/SongSync`. This file records what has been
 implemented and what is deliberately deferred, so it survives session/context resets.
 
-# Implemented (as of versionCode 443)
+# Implemented (as of versionCode 444)
+
+- **Embed LRC deletion cleanup (v444)**: "Delete .lrc after embedding" now applies after every
+  successful embed in the run, including songs that already had embedded lyrics. In that case
+  the existing embedded lyrics are backed up first, replaced by the `.lrc` text, and then the
+  `.lrc` is deleted so a song with both is consolidated into embedded-only. Undo restores both
+  the old embedded lyrics and the `.lrc` file.
+
+## Implemented (as of versionCode 443)
 
 - **Lyrics location badges + LRC embedding tool (v443)**:
   - Row badges now distinguish four states: no lyrics (warning icon), `.lrc` only
@@ -12,9 +20,10 @@ implemented and what is deliberately deferred, so it survives session/context re
     only the current mode's destination.
   - Home overflow and selection overflow add **Embed LRC files** / **Embed LRC files (all
     songs)**. For each song with a non-empty sibling `.lrc`, the `.lrc` text is written to
-    the embedded `LYRICS` tag. If the song had no embedded lyrics beforehand, the `.lrc`
-    is deleted (controlled by the persisted "Delete .lrc after embedding" switch, default
-    on); if embedded lyrics already existed, the `.lrc` is kept so there is no duplicate.
+    the embedded `LYRICS` tag. The `.lrc` is deleted after a successful embed when the persisted
+    "Delete .lrc after embedding" switch is on (default on). v444 removed the earlier v443
+    exception that kept the `.lrc` when embedded lyrics already existed; existing embedded
+    lyrics are now backed up, replaced by the `.lrc` text, and the `.lrc` removed.
   - Every conversion writes normal backups (embedded old value/new value and, when
     removed, the `.lrc` text) regardless of the backup setting, so the completion dialog
     can undo the whole batch. Conversion batches are labeled in Settings → Backups, with

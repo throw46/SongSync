@@ -15,7 +15,7 @@ android {
         minSdk = 21
         //noinspection OldTargetApi
         targetSdk = 35
-        versionCode = 443
+        versionCode = 444
         versionName = "4.3.3"
 
         vectorDrawables {
